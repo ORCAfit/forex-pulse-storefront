@@ -19,6 +19,7 @@ const views = require('./src/views');
 const auth = require('./src/auth');
 const mail = require('./src/mail');
 const indicators = require('./src/indicators');
+const agent = require('./src/agent');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -200,6 +201,16 @@ app.get('/api/prices', async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: 'Price fetch failed' });
   }
+});
+
+// Landing-page assistant: answers from a fixed public knowledge base
+// only (src/agent.js). It never reads the database, env vars, Owner
+// routes, Stripe keys, or any locked signal data — public info only.
+app.post('/api/agent/chat', (req, res) => {
+  const message = req.body && typeof req.body.message === 'string' ? req.body.message : '';
+  const out = agent.answer(message, req.ip);
+  if (out.status === 429) return res.status(429).json({ error: out.reply });
+  res.json({ reply: out.reply, suggestions: agent.SUGGESTIONS });
 });
 
 // Create an order + Stripe Checkout session for a locked signal.

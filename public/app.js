@@ -246,4 +246,101 @@
   const refreshBtn = document.getElementById('refresh-btn');
   if (refreshBtn) refreshBtn.addEventListener('click', refreshPrices);
   setInterval(refreshPrices, 30 * 60 * 1000); // auto-refresh every 30 minutes
+
+  // Landing-page assistant widget (public page only). Answers come from
+  // POST /api/agent/chat, which serves public information only.
+  (function () {
+    var toggle = document.getElementById('fp-agent-toggle');
+    var panel = document.getElementById('fp-agent-panel');
+    var closeBtn = document.getElementById('fp-agent-close');
+    var body = document.getElementById('fp-agent-body');
+    var chips = document.getElementById('fp-agent-chips');
+    var form = document.getElementById('fp-agent-form');
+    var input = document.getElementById('fp-agent-input');
+    if (!toggle || !panel || !body || !form || !input) return;
+
+    var GREETING = 'Hi — I\'m the Forex Pulse assistant. Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.';
+    var CHIP_QUESTIONS = [
+      'How much is a signal?',
+      'What is a D1 signal?',
+      'How do I unlock a signal?',
+      'What is FLR?',
+      'What is the bundle?',
+    ];
+    var greeted = false;
+
+    function addMsg(text, who) {
+      var el = document.createElement('div');
+      el.className = 'fp-agent-msg ' + who;
+      el.textContent = text; // textContent only — visitor input is never rendered as HTML
+      body.appendChild(el);
+      body.scrollTop = body.scrollHeight;
+      return el;
+    }
+
+    function renderChips(list) {
+      if (!chips) return;
+      chips.innerHTML = '';
+      (list || []).forEach(function (q) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'fp-agent-chip';
+        b.textContent = q;
+        b.addEventListener('click', function () { send(q); });
+        chips.appendChild(b);
+      });
+    }
+
+    function openPanel() {
+      panel.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      if (!greeted) {
+        greeted = true;
+        addMsg(GREETING, 'agent');
+        renderChips(CHIP_QUESTIONS);
+      }
+      input.focus();
+    }
+
+    function closePanel() {
+      panel.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    }
+
+    toggle.addEventListener('click', function () {
+      if (panel.hidden) openPanel(); else closePanel();
+    });
+    if (closeBtn) closeBtn.addEventListener('click', closePanel);
+
+    async function send(text) {
+      var q = (text || '').trim();
+      if (!q) return;
+      if (panel.hidden) openPanel();
+      addMsg(q, 'user');
+      input.value = '';
+      var typing = addMsg('…', 'agent typing');
+      try {
+        var res = await fetch('/api/agent/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: q }),
+        });
+        var data = await res.json();
+        typing.remove();
+        if (data.reply) {
+          addMsg(data.reply, 'agent');
+        } else {
+          addMsg(data.error || 'Sorry — I couldn\'t answer that. Please try again.', 'agent');
+        }
+      } catch (err) {
+        typing.remove();
+        addMsg('Sorry — I couldn\'t reach the assistant. Please try again.', 'agent');
+      }
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      send(input.value);
+    });
+  })();
 })();

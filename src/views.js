@@ -393,6 +393,25 @@ function indicatorsSection(avail) {
 </section>`;
 }
 
+// --- Landing-page assistant widget (public page only — never on Owner
+// pages). Plain chat box in the bottom corner; the assistant answers from
+// the public information on this page and never shows locked signal data.
+function agentWidget() {
+  return `<div class="fp-agent" id="fp-agent">
+  <button class="fp-agent-toggle" id="fp-agent-toggle" aria-expanded="false" aria-controls="fp-agent-panel">Ask Forex Pulse</button>
+  <div class="fp-agent-panel" id="fp-agent-panel" hidden>
+    <div class="fp-agent-head"><span>Forex Pulse assistant</span><button class="fp-agent-close" id="fp-agent-close" aria-label="Close chat">&times;</button></div>
+    <div class="fp-agent-body" id="fp-agent-body"></div>
+    <div class="fp-agent-chips" id="fp-agent-chips"></div>
+    <form class="fp-agent-form" id="fp-agent-form">
+      <input type="text" id="fp-agent-input" placeholder="Ask about signals or indicators&hellip;" autocomplete="off" maxlength="500">
+      <button type="submit" class="btn btn-gold fp-agent-send">Send</button>
+    </form>
+    <p class="fp-agent-note">Answers come from the public information on this page. Trading involves risk — signals are not guaranteed.</p>
+  </div>
+</div>`;
+}
+
 function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToday, unlockedIds, priceByPair, calendar, indicatorAvailability }) {
   const openSignals = signals.filter((s) => s.status === 'open');
   const filterOptions = ['All pairs', ...PAIRS.map((p) => p.pair)]
@@ -488,7 +507,9 @@ ${calendarSection(calendar || { events: [], ok: false })}
   <p class="risk-note">Trading involves risk. Signals are not guaranteed.</p>
   <p class="fine">Prices may be delayed. This app is for tracking your own signals — it is not financial advice.</p>
   <p class="owner-link"><a href="/owner">Owner</a></p>
-</footer>`);
+</footer>
+
+${agentWidget()}`);
 }
 
 function ownerLoginPage(error) {
