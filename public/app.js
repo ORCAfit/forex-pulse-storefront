@@ -269,6 +269,98 @@
     ];
     var greeted = false;
 
+    // --- Voice: free browser speech, no new keys or cost ---
+    // Speech input (SpeechRecognition) and read-aloud (speechSynthesis)
+    // are built into the browser. The agent's answers and rules are
+    // unchanged — voice only changes how the question goes in and the
+    // reply comes out. Text chat works exactly as before.
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var synth = window.speechSynthesis || null;
+    var micBtn = document.getElementById('fp-agent-mic');
+    var voiceBtn = document.getElementById('fp-agent-voice');
+    var voiceOn = false; // read-aloud stays off until the visitor turns it on
+    var recog = null;
+    var listening = false;
+
+    function speak(text) {
+      if (!voiceOn || !synth || !text) return;
+      try {
+        synth.cancel();
+        var u = new SpeechSynthesisUtterance(text);
+        u.lang = 'en-US';
+        synth.speak(u);
+      } catch (err) { /* speech unavailable — the text reply still shows */ }
+    }
+
+    function stopSpeaking() {
+      if (synth) { try { synth.cancel(); } catch (err) {} }
+    }
+
+    if (voiceBtn) {
+      if (!synth) {
+        voiceBtn.disabled = true;
+        voiceBtn.title = 'Read-aloud is not supported in this browser';
+      }
+      voiceBtn.addEventListener('click', function () {
+        voiceOn = !voiceOn;
+        voiceBtn.setAttribute('aria-pressed', voiceOn ? 'true' : 'false');
+        voiceBtn.textContent = voiceOn ? 'Voice on' : 'Voice off';
+        if (!voiceOn) stopSpeaking();
+      });
+    }
+
+    function setListening(on) {
+      listening = on;
+      if (micBtn) {
+        micBtn.classList.toggle('listening', on);
+        micBtn.textContent = on ? 'Listening…' : 'Mic';
+        micBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    }
+
+    if (micBtn) {
+      if (!SR) {
+        // Safari / iPhone: no speech recognition — mic stays disabled and
+        // the visitor types instead. Text chat and read-aloud still work.
+        micBtn.disabled = true;
+        micBtn.title = 'Voice input is not supported in this browser — type your question instead';
+      } else {
+        micBtn.addEventListener('click', function () {
+          if (listening) {
+            try { recog.stop(); } catch (err) {}
+            return;
+          }
+          try {
+            recog = new SR();
+            recog.lang = 'en-US';
+            recog.interimResults = false;
+            recog.maxAlternatives = 1;
+            recog.onresult = function (ev) {
+              var heard = ev.results && ev.results[0] && ev.results[0][0]
+                ? ev.results[0][0].transcript : '';
+              setListening(false);
+              if (heard && heard.trim()) send(heard.trim());
+            };
+            recog.onerror = function (ev) {
+              setListening(false);
+              var msg = 'Sorry — I couldn\'t hear that. Please try again or type your question.';
+              if (ev && ev.error === 'not-allowed') {
+                msg = 'Microphone access was blocked — allow the microphone in your browser, or type your question instead.';
+              }
+              addMsg(msg, 'agent');
+              speak(msg);
+            };
+            recog.onend = function () { setListening(false); };
+            recog.start();
+            setListening(true);
+          } catch (err) {
+            setListening(false);
+            addMsg('Sorry — voice input didn\'t start in this browser. Please type your question.', 'agent');
+          }
+        });
+      }
+    }
+
     function addMsg(text, who) {
       var el = document.createElement('div');
       el.className = 'fp-agent-msg ' + who;
@@ -297,12 +389,14 @@
       if (!greeted) {
         greeted = true;
         addMsg(GREETING, 'agent');
+        speak(GREETING);
         renderChips(CHIP_QUESTIONS);
       }
       input.focus();
     }
 
     function closePanel() {
+      stopSpeaking();
       panel.hidden = true;
       toggle.setAttribute('aria-expanded', 'false');
     }
@@ -329,12 +423,17 @@
         typing.remove();
         if (data.reply) {
           addMsg(data.reply, 'agent');
+          speak(data.reply);
         } else {
-          addMsg(data.error || 'Sorry — I couldn\'t answer that. Please try again.', 'agent');
+          var errMsg = data.error || 'Sorry — I couldn\'t answer that. Please try again.';
+          addMsg(errMsg, 'agent');
+          speak(errMsg);
         }
       } catch (err) {
         typing.remove();
-        addMsg('Sorry — I couldn\'t reach the assistant. Please try again.', 'agent');
+        var failMsg = 'Sorry — I couldn\'t reach the assistant. Please try again.';
+        addMsg(failMsg, 'agent');
+        speak(failMsg);
       }
     }
 

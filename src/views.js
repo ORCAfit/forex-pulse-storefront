@@ -400,14 +400,15 @@ function agentWidget() {
   return `<div class="fp-agent" id="fp-agent">
   <button class="fp-agent-toggle" id="fp-agent-toggle" aria-expanded="false" aria-controls="fp-agent-panel">Ask Forex Pulse</button>
   <div class="fp-agent-panel" id="fp-agent-panel" hidden>
-    <div class="fp-agent-head"><span>Forex Pulse assistant</span><button class="fp-agent-close" id="fp-agent-close" aria-label="Close chat">&times;</button></div>
+    <div class="fp-agent-head"><span>Forex Pulse assistant</span><span class="fp-agent-head-btns"><button class="fp-agent-voice" id="fp-agent-voice" aria-label="Read replies aloud" aria-pressed="false" title="Read replies aloud">Voice off</button><button class="fp-agent-close" id="fp-agent-close" aria-label="Close chat">&times;</button></span></div>
     <div class="fp-agent-body" id="fp-agent-body"></div>
     <div class="fp-agent-chips" id="fp-agent-chips"></div>
     <form class="fp-agent-form" id="fp-agent-form">
       <input type="text" id="fp-agent-input" placeholder="Ask about signals or indicators&hellip;" autocomplete="off" maxlength="500">
+      <button type="button" class="fp-agent-mic" id="fp-agent-mic" aria-label="Speak your question" title="Speak your question">Mic</button>
       <button type="submit" class="btn btn-gold fp-agent-send">Send</button>
     </form>
-    <p class="fp-agent-note">Answers come from the public information on this page. Trading involves risk — signals are not guaranteed.</p>
+    <p class="fp-agent-note">Answers come from the public information on this page. Tap Mic to speak your question, or Voice to hear replies read aloud. Trading involves risk — signals are not guaranteed.</p>
   </div>
 </div>`;
 }
