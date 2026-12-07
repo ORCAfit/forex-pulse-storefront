@@ -60,7 +60,7 @@ const TOPICS = [
   {
     id: 'what-is-d1',
     keys: ['what is a d1', 'what is d1', 'what is a signal', 'how do signals work', 'what are signals', 'd1 signal', 'daily signal', 'what does d1 mean'],
-    reply: 'A D1 signal is a daily signal — one signal per pair per day. It is posted on weekdays at 5:00 PM New York time. The signal gives a direction, an entry price, a take profit and a stop loss, and all entries on shorter timeframes (H4, H1, M30, M15) must follow the D1 trend. The direction and levels stay locked until the signal is bought for $20.',
+    reply: 'A D1 signal is one signal per pair, posted once a day on weekdays at 5:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on shorter timeframes — H4, H1, M30 and M15 — must follow the daily trend. The direction and levels stay locked until the signal is bought for $20.',
   },
   {
     id: 'signal-price',
@@ -70,7 +70,7 @@ const TOPICS = [
   {
     id: 'buy-unlock',
     keys: ['how do i buy', 'how to buy', 'how do i unlock', 'how to unlock', 'unlock a signal', 'unlocking', 'unlock work', 'how does the unlock', 'unlock', 'buy a signal', 'checkout', 'how do i pay', 'how to pay', 'payment', 'pay with card', 'buy now'],
-    reply: 'To buy a signal, tap "Signal available — $20" on the pair in the Forex Signals section, enter your name and email, and pay $20 by card through secure Stripe Checkout. The signal unlocks automatically after payment and the details are emailed to you. You also get a bookmarkable unlock link on the confirmation page.',
+    reply: 'To buy a signal, tap "Signal available — $20" on the pair in the Forex Signals section, enter your name and email, and pay $20 by card through secure Stripe Checkout. The signal unlocks automatically after payment and the details are emailed to you. You also get a link on the confirmation page that you can save and come back to.',
   },
   {
     id: 'when-posted',
@@ -85,7 +85,7 @@ const TOPICS = [
   {
     id: 'flr',
     keys: ['flr', 'level radar', 'forex level radar'],
-    reply: 'Forex Level Radar Pro (FLR) is an MT4 indicator, $149 one-time. It puts the levels that matter on one dashboard — previous day high/low/close/open, session highs and lows, opening range — plus a touch probability for each level and a scoreboard. It is analytical only and never places a trade. You get the compiled MT4 file (.ex4), 3 presets, documents and sample data.',
+    reply: 'Forex Level Radar Pro (FLR) is an MT4 indicator, $149 one-time. It puts the levels that matter on one dashboard — previous day high, low, close and open, session highs and lows, opening range — plus a touch probability for each level and a scoreboard. It is analytical only and never places a trade. You get the compiled MT4 file (.ex4), 3 presets, documents and sample data.',
   },
   {
     id: 'fbpi',
@@ -178,13 +178,24 @@ function isOwnerProbe(msg) {
   return /\b(owner|passcode|admin|password|api key|secret key|stripe key|webhook|env var|environment variable)\b/.test(msg);
 }
 
+// Keys match as whole words/phrases, not substrings: "hi" must not match
+// inside "this", "yo" inside "you", "hey" inside "they", or "won" inside
+// "wonder" — otherwise the assistant answers the wrong question.
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function keyMatches(msg, key) {
+  const re = new RegExp('(^|[^a-z0-9])' + escapeRegExp(key) + '([^a-z0-9]|$)');
+  return re.test(msg);
+}
+
 function matchTopic(msg) {
   let best = null;
   let bestScore = 0;
   for (const topic of TOPICS) {
     let score = 0;
     for (const key of topic.keys) {
-      if (msg.includes(key)) score += key.length; // longer phrase matches win
+      if (keyMatches(msg, key)) score += key.length; // longer phrase matches win
     }
     if (score > bestScore) { bestScore = score; best = topic; }
   }

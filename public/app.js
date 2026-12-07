@@ -298,7 +298,7 @@
     var testBtn = document.getElementById('fp-agent-test');
     var avatarWrap = document.getElementById('fp-agent-avatar-wrap');
     var stateEl = document.getElementById('fp-agent-state');
-    var voiceOn = false; // read-aloud stays off until the visitor turns it on
+    var voiceOn = true; // read-aloud is on from the start — the visitor never has to find the button
     var recog = null;
     var listening = false;
     var speakQueued = false;
@@ -366,6 +366,24 @@
       if (!voiceOn) stopSpeaking();
     }
 
+    // Spoken form of a reply: the on-screen text stays exact, but the
+    // voice hears words, not code. "A D1 signal" reads aloud as "A D one"
+    // and runs together into "AD one", file names like .ex4 and folder
+    // paths like MQL4/Indicators are not words at all, and slash lists
+    // ("high/low/close/open") come out with "slash" between every word.
+    function speakText(text) {
+      return String(text || '')
+        .replace(/\bD1\b/g, 'daily')
+        .replace(/high\/low\/close\/open/g, 'high, low, close and open')
+        .replace(/ \(\$\d+ \+ \$\d+\)/g, '')
+        .replace(/ \(.ex4\)/g, '')
+        .replace(/\.ex4/g, 'MT4')
+        .replace(/MT4 MQL4\/Indicators/g, 'M T 4 Indicators')
+        .replace(/MQL4\/Indicators/g, 'M T 4 Indicators')
+        .replace(/MQL4\/Presets/g, 'M T 4 Presets')
+        .replace(/ \(\.set\)/g, '');
+    }
+
     function speak(text, force) {
       if ((!voiceOn && !force) || !synth || !text) return false;
       if (!voicesLoaded()) {
@@ -382,7 +400,7 @@
       try {
         synth.cancel();
         try { synth.resume(); } catch (err) {} // Chrome can leave the synth paused
-        var u = new SpeechSynthesisUtterance(text);
+        var u = new SpeechSynthesisUtterance(speakText(text));
         u.lang = 'en-US';
         u.rate = 1; // steady, unhurried pace — not rushed, not robotic
         u.pitch = 1; // natural pitch
