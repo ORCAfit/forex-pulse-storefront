@@ -429,7 +429,7 @@ input, select {
 .fp-agent-toggle:hover { background: #e3bd45; }
 .fp-agent-panel {
   position: absolute; right: 0; bottom: 56px;
-  width: min(340px, calc(100vw - 28px));
+  width: min(300px, calc(100vw - 28px));
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -451,7 +451,7 @@ input, select {
 .fp-agent-body {
   display: flex; flex-direction: column; gap: 8px;
   padding: 12px;
-  min-height: 180px; max-height: 300px;
+  min-height: 150px; max-height: 240px;
   overflow-y: auto;
   font-size: 0.92rem;
 }
