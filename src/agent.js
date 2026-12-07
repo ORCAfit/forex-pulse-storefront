@@ -50,7 +50,7 @@ const TOPICS = [
   {
     id: 'greeting',
     keys: ['hello', 'hi', 'hey', 'good morning', 'good afternoon', 'good evening', 'yo'],
-    reply: 'Hi, I\'m your Forex Pulse Assistant. Real-time forex signals across all major pairs. Live prices and daily D1 signals — $20 per signal. Ask me about the signals, the indicators, or how buying works.',
+    reply: 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal.',
   },
   {
     id: 'thanks',

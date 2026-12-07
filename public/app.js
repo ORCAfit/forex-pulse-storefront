@@ -276,7 +276,7 @@
     var input = document.getElementById('fp-agent-input');
     if (!toggle || !panel || !body || !form || !input) return;
 
-    var GREETING = 'Hi, I\'m your Forex Pulse Assistant. Real-time forex signals across all major pairs. Live prices and daily D1 signals — $20 per signal. Ask me about the signals, the indicators, or how buying works.';
+    var GREETING = 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal.';
     var CHIP_QUESTIONS = [
       'How much is a signal?',
       'What is a D1 signal?',
