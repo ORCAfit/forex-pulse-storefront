@@ -50,7 +50,7 @@ const TOPICS = [
   {
     id: 'greeting',
     keys: ['hello', 'hi', 'hey', 'good morning', 'good afternoon', 'good evening', 'yo'],
-    reply: 'Hi — I\'m the Forex Pulse assistant. I can explain the $20 D1 signals, the FLR and FBPI indicators, or how buying works. What would you like to know?',
+    reply: 'Hi, I\'m your Forex Pulse Assistant. Real-time forex signals across all major pairs. Live prices and daily D1 signals — $20 per signal. Ask me about the signals, the indicators, or how buying works.',
   },
   {
     id: 'thanks',

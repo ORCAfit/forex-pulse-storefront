@@ -276,7 +276,7 @@
     var input = document.getElementById('fp-agent-input');
     if (!toggle || !panel || !body || !form || !input) return;
 
-    var GREETING = 'Hi — I\'m the Forex Pulse assistant. Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.';
+    var GREETING = 'Hi, I\'m your Forex Pulse Assistant. Real-time forex signals across all major pairs. Live prices and daily D1 signals — $20 per signal. Ask me about the signals, the indicators, or how buying works.';
     var CHIP_QUESTIONS = [
       'How much is a signal?',
       'What is a D1 signal?',
@@ -285,6 +285,7 @@
       'What is the bundle?',
     ];
     var greeted = false;
+    var greetingSpoken = false;
 
     // --- Voice: free browser speech, no new keys or cost ---
     // Speech input (SpeechRecognition) and read-aloud (speechSynthesis)
@@ -373,6 +374,7 @@
     // ("high/low/close/open") come out with "slash" between every word.
     function speakText(text) {
       return String(text || '')
+        .replace(/daily D1/g, 'daily')
         .replace(/\bD1\b/g, 'daily')
         .replace(/high\/low\/close\/open/g, 'high, low, close and open')
         .replace(/ \(\$\d+ \+ \$\d+\)/g, '')
@@ -419,6 +421,18 @@
       setSpeaking(false);
     }
 
+    // The spoken greeting, once only. Browsers will not let a page speak
+    // before the visitor taps or presses a key, so the greeting plays on
+    // the visitor's first tap or keypress anywhere on the page, or when
+    // the panel opens — whichever comes first.
+    function speakGreeting() {
+      if (greetingSpoken) return;
+      if (speak(GREETING)) greetingSpoken = true;
+    }
+    ['pointerdown', 'keydown'].forEach(function (ev) {
+      document.addEventListener(ev, speakGreeting, { once: true });
+    });
+
     if (voiceBtn) {
       if (!synth) {
         voiceBtn.disabled = true;
@@ -443,7 +457,7 @@
             addMsg('I tried to speak, but this browser has no voice available. Check your sound is on and that the browser has a voice installed — the text chat still works.', 'agent');
             return;
           }
-          speak('Hi — I\'m the Forex Pulse assistant. You can hear me now.', true);
+          speak('Hi, I\'m your Forex Pulse Assistant. You can hear me now.', true);
         });
       });
     }
@@ -532,7 +546,7 @@
       if (!greeted) {
         greeted = true;
         addMsg(GREETING, 'agent');
-        speak(GREETING);
+        speakGreeting();
         renderChips(CHIP_QUESTIONS);
       }
       input.focus();
