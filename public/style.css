@@ -437,6 +437,7 @@ input, select {
   display: flex; flex-direction: column;
   overflow: hidden;
 }
+.fp-agent-panel[hidden] { display: none; }
 .fp-agent-head {
   display: flex; justify-content: space-between; align-items: center;
   padding: 10px 12px;
