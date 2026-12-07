@@ -436,6 +436,7 @@ input, select {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
   display: flex; flex-direction: column;
   overflow: hidden;
+  max-height: calc(100vh - 140px);
 }
 .fp-agent-panel[hidden] { display: none; }
 .fp-agent-head {
@@ -499,7 +500,7 @@ input, select {
 .fp-agent-body {
   display: flex; flex-direction: column; gap: 8px;
   padding: 12px;
-  min-height: 150px; max-height: 240px;
+  min-height: 80px; max-height: 240px;
   overflow-y: auto;
   font-size: 0.92rem;
 }
