@@ -237,6 +237,71 @@ app.post('/api/agent/chat', (req, res) => {
   res.json({ reply: out.reply, suggestions: agent.SUGGESTIONS });
 });
 
+// --- Paid voice for the landing-page assistant (ElevenLabs) -------------
+// POST /api/voice { text } -> audio/mpeg spoken by the ElevenLabs voice
+// (Rachel by default). The key lives ONLY in the ELEVENLABS_API_KEY env
+// var (set by hand in the Render dashboard) — it is never in code, logs,
+// or the response. If the key is missing or ElevenLabs errors, this
+// returns a clean JSON error and the browser falls back to
+// speechSynthesis, so the assistant still speaks.
+const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM'; // Rachel
+const ELEVENLABS_MODEL_ID = 'eleven_flash_v2_5';
+const VOICE_MAX_CHARS = 1000;
+
+// Light abuse guard for the paid voice endpoint: 20 requests/min per IP,
+// so one visitor cannot burn the month's ElevenLabs credits in a sitting.
+const voiceHits = new Map(); // ip -> [timestamps]
+function voiceThrottled(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hits = (voiceHits.get(key) || []).filter((t) => now - t < 60 * 1000);
+  if (hits.length >= 20) return true;
+  hits.push(now);
+  voiceHits.set(key, hits);
+  return false;
+}
+
+app.post('/api/voice', async (req, res) => {
+  if (voiceThrottled(req.ip)) return res.status(429).json({ error: 'Too many voice requests — please try again shortly.' });
+  const text = req.body && typeof req.body.text === 'string' ? req.body.text.trim() : '';
+  if (!text) return res.status(400).json({ error: 'No text to speak.' });
+  if (text.length > VOICE_MAX_CHARS) return res.status(400).json({ error: 'Text too long to speak.' });
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'Paid voice is not configured yet.' });
+  try {
+    const upstream = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(ELEVENLABS_VOICE_ID)}`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
+        },
+        body: JSON.stringify({
+          text,
+          model_id: ELEVENLABS_MODEL_ID,
+          output_format: 'mp3_44100_128',
+        }),
+      },
+    );
+    if (!upstream.ok) {
+      // Log the status only — never the upstream body.
+      console.error('ElevenLabs voice error: HTTP', upstream.status);
+      return res.status(502).json({ error: 'Voice service unavailable. Please try again.' });
+    }
+    const audio = Buffer.from(await upstream.arrayBuffer());
+    if (!audio.length) return res.status(502).json({ error: 'Voice service returned no audio.' });
+    res.set('Content-Type', 'audio/mpeg');
+    res.set('Content-Length', String(audio.length));
+    res.set('Cache-Control', 'no-store');
+    res.send(audio);
+  } catch (e) {
+    console.error('ElevenLabs voice error:', e.message);
+    res.status(502).json({ error: 'Voice service unavailable. Please try again.' });
+  }
+});
+
 // Client-side visitor events: chat_open (Ask Forex Pulse panel opened)
 // and buy_click (unlock button or a checkout submit). Aggregate counts
 // only; the event name is whitelisted and nothing from the request is
@@ -522,5 +587,6 @@ app.get('/healthz', (req, res) => res.json({ ok: true }));
 app.listen(PORT, () => {
   console.log(`Forex Pulse storefront listening on port ${PORT}`);
   console.log(`Stripe: ${stripe ? 'configured' : 'NOT configured (STRIPE_SECRET_KEY missing)'}`);
+  console.log(`Voice: ${process.env.ELEVENLABS_API_KEY ? 'ElevenLabs configured' : 'NOT configured — assistant falls back to browser speech'}`);
   console.log(`Email: ${mail.smtpConfigured() ? 'SMTP configured' : 'NOT configured — buyer emails will show as manual-send in Orders'}`);
 });

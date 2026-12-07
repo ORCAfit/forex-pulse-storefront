@@ -24,6 +24,13 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      # Paid voice for the landing-page assistant (ElevenLabs, Starter).
+      # Set by hand in the Render dashboard; the key never lives in code.
+      # Voice defaults to Rachel (21m00Tcm4TlvDq8ikWAM) unless
+      # ELEVENLABS_VOICE_ID is set. Without the key the assistant falls
+      # back to the browser's own speech voice.
+      - key: ELEVENLABS_API_KEY
+        sync: false
       - key: OWNER_PASSCODE
         sync: false
       - key: SESSION_SECRET

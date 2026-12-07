@@ -287,11 +287,15 @@
     var greeted = false;
     var greetingSpoken = false;
 
-    // --- Voice: free browser speech, no new keys or cost ---
-    // Speech input (SpeechRecognition) and read-aloud (speechSynthesis)
-    // are built into the browser. The agent's answers and rules are
-    // unchanged — voice only changes how the question goes in and the
-    // reply comes out. Text chat works exactly as before.
+    // --- Voice: paid ElevenLabs voice first, browser speech as fallback ---
+    // Speech input (SpeechRecognition) is built into the browser. For
+    // read-aloud, the assistant first tries the paid ElevenLabs voice
+    // (Rachel) through POST /api/voice, which keeps the API key on the
+    // server — the key never reaches the browser. If that fails for any
+    // reason (key not configured, network error, playback blocked), it
+    // falls back to the browser's own speechSynthesis voice, exactly as
+    // before. The agent's answers and rules are unchanged — voice only
+    // changes how the reply comes out. Text chat works exactly as before.
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var synth = window.speechSynthesis || null;
     var micBtn = document.getElementById('fp-agent-mic');
@@ -304,9 +308,10 @@
     var listening = false;
     var speakQueued = false;
 
-    // --- Voice: free browser speech, no new keys or cost. The voice is a
-    // professional, clear female English voice, steady and unhurried
-    // (rate 1.0, natural pitch) when the browser offers one.
+    // --- Voice: paid ElevenLabs voice first, browser speech as fallback.
+    // The browser voice is a professional, clear female English voice,
+    // steady and unhurried (rate 1.0, natural pitch) when the browser
+    // offers one. It is only used when the paid voice is unavailable.
     //
     // Chrome loads its voices asynchronously, so getVoices() can be empty
     // on first call. Wait for them (once, with a timeout) before speaking.
@@ -386,7 +391,65 @@
         .replace(/ \(\.set\)/g, '');
     }
 
-    function speak(text, force) {
+    // Paid voice first: the assistant speaks with the ElevenLabs voice
+    // through POST /api/voice (key stays on the server). Resolves true
+    // when the paid audio is playing, false on ANY failure — no key
+    // configured, network error, non-200, empty audio, or playback
+    // blocked — in which case the caller falls back to the browser voice.
+    var paidAudio = null; // ElevenLabs audio currently playing, if any
+
+    function stopPaidAudio() {
+      if (paidAudio) {
+        try { paidAudio.pause(); } catch (err) {}
+        paidAudio = null;
+      }
+    }
+
+    function speakViaPaidVoice(text, force) {
+      return fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text }),
+      }).then(function (res) {
+        if (!res.ok) return false;
+        var ct = res.headers.get('content-type') || '';
+        if (ct.indexOf('audio/') !== 0) return false;
+        return res.blob().then(function (blob) {
+          if (!blob || !blob.size) return false;
+          stopPaidAudio();
+          try { if (synth) synth.cancel(); } catch (err) {} // never overlap the browser voice
+          var url = URL.createObjectURL(blob);
+          var audio = new Audio(url);
+          paidAudio = audio;
+          audio.onplay = function () { setSpeaking(true); };
+          audio.onended = function () {
+            setSpeaking(false);
+            if (paidAudio === audio) paidAudio = null;
+            URL.revokeObjectURL(url);
+          };
+          audio.onerror = function () {
+            setSpeaking(false);
+            if (paidAudio === audio) paidAudio = null;
+            URL.revokeObjectURL(url);
+          };
+          var played = audio.play();
+          if (played && played.catch) {
+            played.catch(function () {
+              // Playback blocked (e.g. autoplay policy) — browser voice instead.
+              setSpeaking(false);
+              if (paidAudio === audio) paidAudio = null;
+              URL.revokeObjectURL(url);
+              speakViaBrowser(text, force);
+            });
+          }
+          return true;
+        });
+      }).catch(function () { return false; });
+    }
+
+    // Browser voice, exactly as before: the fallback when the paid voice
+    // is unavailable for any reason.
+    function speakViaBrowser(text, force) {
       if ((!voiceOn && !force) || !synth || !text) return false;
       if (!voicesLoaded()) {
         // Voices still loading — queue the line once for when they arrive.
@@ -394,7 +457,7 @@
           speakQueued = true;
           waitForVoices(function () {
             speakQueued = false;
-            if (voicesLoaded()) speak(text, force);
+            if (voicesLoaded()) speakViaBrowser(text, force);
           });
         }
         return true;
@@ -416,7 +479,17 @@
       } catch (err) { setSpeaking(false); return false; }
     }
 
+    function speak(text, force) {
+      if ((!voiceOn && !force) || !text) return false;
+      var spoken = speakText(text);
+      speakViaPaidVoice(spoken, force).then(function (played) {
+        if (!played) speakViaBrowser(text, force);
+      });
+      return true;
+    }
+
     function stopSpeaking() {
+      stopPaidAudio();
       if (synth) { try { synth.cancel(); } catch (err) {} }
       setSpeaking(false);
     }
