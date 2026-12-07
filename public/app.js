@@ -295,22 +295,110 @@
     var synth = window.speechSynthesis || null;
     var micBtn = document.getElementById('fp-agent-mic');
     var voiceBtn = document.getElementById('fp-agent-voice');
+    var testBtn = document.getElementById('fp-agent-test');
+    var avatarWrap = document.getElementById('fp-agent-avatar-wrap');
+    var stateEl = document.getElementById('fp-agent-state');
     var voiceOn = false; // read-aloud stays off until the visitor turns it on
     var recog = null;
     var listening = false;
+    var speakQueued = false;
 
-    function speak(text) {
-      if (!voiceOn || !synth || !text) return;
+    // --- Voice: free browser speech, no new keys or cost. The voice is a
+    // professional, clear female English voice, steady and unhurried
+    // (rate 1.0, natural pitch) when the browser offers one.
+    //
+    // Chrome loads its voices asynchronously, so getVoices() can be empty
+    // on first call. Wait for them (once, with a timeout) before speaking.
+    var FEMALE_VOICE_NAMES = /samantha|zira|aria|jenny|sonia|karen|moira|tessa|veena|fiona|serena|allison|ava|google us english/i;
+    function voicesLoaded() {
+      return !!(synth && synth.getVoices && synth.getVoices().length);
+    }
+    function waitForVoices(cb) {
+      if (voicesLoaded() || !synth) { setTimeout(cb, 0); return; }
+      var done = false;
+      var finish = function () { if (!done) { done = true; cb(); } };
+      try {
+        if (typeof synth.addEventListener === 'function') {
+          synth.addEventListener('voiceschanged', finish, { once: true });
+        } else { synth.onvoiceschanged = finish; }
+      } catch (err) {}
+      setTimeout(finish, 1500); // never leave the visitor hanging
+    }
+    function pickVoice() {
+      if (!synth || !synth.getVoices) return null;
+      var vs = synth.getVoices() || [];
+      if (!vs.length) return null;
+      var i;
+      // Most professional first: natural/neural female US English voices.
+      for (i = 0; i < vs.length; i++) {
+        if (/^en[-_]US/i.test(vs[i].lang || '') && FEMALE_VOICE_NAMES.test(vs[i].name || '') &&
+            /natural|online|neural/i.test(vs[i].name || '')) return vs[i];
+      }
+      for (i = 0; i < vs.length; i++) {
+        if (/^en[-_]US/i.test(vs[i].lang || '') && FEMALE_VOICE_NAMES.test(vs[i].name || '')) return vs[i];
+      }
+      for (i = 0; i < vs.length; i++) {
+        if (/^en/i.test(vs[i].lang || '') && FEMALE_VOICE_NAMES.test(vs[i].name || '')) return vs[i];
+      }
+      for (i = 0; i < vs.length; i++) {
+        if (/^en[-_]US/i.test(vs[i].lang || '')) return vs[i];
+      }
+      for (i = 0; i < vs.length; i++) {
+        if (/^en/i.test(vs[i].lang || '')) return vs[i];
+      }
+      return vs[0];
+    }
+
+    function setSpeaking(on) {
+      if (avatarWrap) avatarWrap.classList.toggle('speaking', !!on);
+      if (stateEl) {
+        stateEl.textContent = on ? 'Speaking…' : (listening ? 'Listening…' : 'Ready to help');
+        stateEl.classList.toggle('speaking', !!on);
+      }
+    }
+
+    function setVoiceOn(on) {
+      voiceOn = !!on;
+      if (voiceBtn) {
+        voiceBtn.setAttribute('aria-pressed', voiceOn ? 'true' : 'false');
+        voiceBtn.textContent = voiceOn ? 'Voice on' : 'Voice off';
+      }
+      if (!voiceOn) stopSpeaking();
+    }
+
+    function speak(text, force) {
+      if ((!voiceOn && !force) || !synth || !text) return false;
+      if (!voicesLoaded()) {
+        // Voices still loading — queue the line once for when they arrive.
+        if (!speakQueued) {
+          speakQueued = true;
+          waitForVoices(function () {
+            speakQueued = false;
+            if (voicesLoaded()) speak(text, force);
+          });
+        }
+        return true;
+      }
       try {
         synth.cancel();
+        try { synth.resume(); } catch (err) {} // Chrome can leave the synth paused
         var u = new SpeechSynthesisUtterance(text);
         u.lang = 'en-US';
+        u.rate = 1; // steady, unhurried pace — not rushed, not robotic
+        u.pitch = 1; // natural pitch
+        var v = pickVoice();
+        if (v) u.voice = v;
+        u.onstart = function () { setSpeaking(true); };
+        u.onend = function () { setSpeaking(false); };
+        u.onerror = function () { setSpeaking(false); };
         synth.speak(u);
-      } catch (err) { /* speech unavailable — the text reply still shows */ }
+        return true;
+      } catch (err) { setSpeaking(false); return false; }
     }
 
     function stopSpeaking() {
       if (synth) { try { synth.cancel(); } catch (err) {} }
+      setSpeaking(false);
     }
 
     if (voiceBtn) {
@@ -319,10 +407,26 @@
         voiceBtn.title = 'Read-aloud is not supported in this browser';
       }
       voiceBtn.addEventListener('click', function () {
-        voiceOn = !voiceOn;
-        voiceBtn.setAttribute('aria-pressed', voiceOn ? 'true' : 'false');
-        voiceBtn.textContent = voiceOn ? 'Voice on' : 'Voice off';
-        if (!voiceOn) stopSpeaking();
+        setVoiceOn(!voiceOn);
+      });
+    }
+
+    // Test voice: speaks a short line on demand (a user gesture), so the
+    // visitor — and Demetrius — can check sound. Also turns read-aloud on.
+    if (testBtn) {
+      testBtn.addEventListener('click', function () {
+        if (!synth) {
+          addMsg('Read-aloud is not supported in this browser — you can still chat by typing.', 'agent');
+          return;
+        }
+        setVoiceOn(true);
+        waitForVoices(function () {
+          if (!voicesLoaded()) {
+            addMsg('I tried to speak, but this browser has no voice available. Check your sound is on and that the browser has a voice installed — the text chat still works.', 'agent');
+            return;
+          }
+          speak('Hi — I\'m the Forex Pulse assistant. You can hear me now.', true);
+        });
       });
     }
 
@@ -333,6 +437,7 @@
         micBtn.textContent = on ? 'Listening…' : 'Mic';
         micBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
+      if (stateEl) stateEl.textContent = on ? 'Listening…' : 'Ready to help';
     }
 
     if (micBtn) {
@@ -347,6 +452,8 @@
             try { recog.stop(); } catch (err) {}
             return;
           }
+          // Speaking a question means the visitor wants a spoken answer.
+          setVoiceOn(true);
           try {
             recog = new SR();
             recog.lang = 'en-US';

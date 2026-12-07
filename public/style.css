@@ -444,6 +444,53 @@ input, select {
   border-bottom: 1px solid var(--border);
   font-weight: 800; font-size: 0.95rem;
 }
+/* Talking avatar: the assistant's face above the chat. While she speaks
+   the portrait gets a pulsing gold ring, a small mouth cue moves over her
+   lips, and the status line reads "Speaking…". Idle, she sits calm. */
+.fp-agent-face {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  background: var(--card2);
+  border-bottom: 1px solid var(--border);
+}
+.fp-agent-avatar-wrap { position: relative; flex: none; width: 44px; height: 44px; }
+.fp-agent-avatar {
+  width: 44px; height: 44px; border-radius: 50%; object-fit: cover; display: block;
+  border: 2px solid var(--gold-dim); background: var(--bg2);
+}
+.fp-agent-avatar-wrap.speaking .fp-agent-avatar {
+  border-color: var(--gold);
+  animation: fp-agent-talk 0.9s ease-in-out infinite;
+}
+@keyframes fp-agent-talk {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.45); }
+  50% { transform: scale(1.06); box-shadow: 0 0 0 6px rgba(212, 175, 55, 0.12); }
+}
+.fp-agent-mouth {
+  position: absolute; left: 50%; top: 48%;
+  width: 10px; height: 3px; margin-left: -5px;
+  border-radius: 50%;
+  background: rgba(120, 52, 46, 0.85);
+  opacity: 0; pointer-events: none;
+}
+.fp-agent-avatar-wrap.speaking .fp-agent-mouth {
+  opacity: 1;
+  animation: fp-agent-mouth 0.24s ease-in-out infinite alternate;
+}
+@keyframes fp-agent-mouth {
+  from { transform: scaleY(1); }
+  to { transform: scaleY(2.4); }
+}
+.fp-agent-face-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
+.fp-agent-face-text strong { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fp-agent-state { font-size: 0.75rem; color: var(--muted); }
+.fp-agent-state.speaking { color: var(--gold); }
+.fp-agent-test {
+  flex: none; background: none; border: 1px solid var(--border); color: var(--gold);
+  font-size: 0.78rem; font-weight: 700;
+  padding: 5px 10px; border-radius: 999px; cursor: pointer;
+}
+.fp-agent-test:hover { border-color: var(--gold-dim); }
 .fp-agent-close {
   background: none; border: none; color: var(--muted);
   font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 2px 6px;
