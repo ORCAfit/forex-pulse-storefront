@@ -150,6 +150,14 @@ function normalize(text) {
 
 const PAIR_WORDS = ['eur/usd', 'gbp/usd', 'aud/usd', 'nzd/usd', 'usd/jpy', 'usd/chf', 'usd/cad', 'gbp/jpy', 'aud/jpy', 'chf/jpy', 'eurusd', 'gbpusd', 'audusd', 'nzdusd', 'usdjpy', 'usdchf', 'usdcad', 'gbpjpy', 'audjpy', 'chfjpy', 'eur', 'gbp', 'aud', 'nzd', 'chf', 'cad', 'jpy'];
 
+// Visitor asked to be contacted, to book a call, or to speak to a human.
+// Used only for the aggregate visitor counts — it never changes the reply.
+const CONTACT_INTENT = /\b(contact (me|you|us)|call me|book (a )?call|schedule (a )?call|speak to (someone|a human|a person|an agent|you)|talk to (someone|a human|a person|an agent|you)|get in touch|email me|reach out|phone number|human (agent|support|help))\b/;
+
+function isContactIntent(msg) {
+  return CONTACT_INTENT.test(msg);
+}
+
 function isLockedSignalProbe(msg) {
   // Asking for a specific signal's direction / entry / TP / SL.
   if (/\b(buy or sell|buy\/sell|long or short)\b/.test(msg)) return true;
@@ -184,22 +192,23 @@ function matchTopic(msg) {
 }
 
 /**
- * Answer one visitor message. Returns { status, reply }.
- * Pure function over the fixed knowledge base — no I/O, no database,
- * no environment variables.
+ * Answer one visitor message. Returns { status, reply, contactIntent,
+ * unanswered }. Pure function over the fixed knowledge base — no I/O, no
+ * database, no environment variables. The two flags only describe the
+ * reply for the aggregate visitor counts; they never change the reply.
  */
 function answer(message, ip) {
   if (rateLimited(ip)) {
-    return { status: 429, reply: 'You\'re sending messages very fast — please wait a moment and try again.' };
+    return { status: 429, reply: 'You\'re sending messages very fast — please wait a moment and try again.', contactIntent: false, unanswered: false };
   }
   const text = String(message || '').slice(0, MAX_MESSAGE_LENGTH);
   const msg = normalize(text);
-  if (!msg) return { status: 200, reply: 'Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.' };
-  if (isOwnerProbe(msg)) return { status: 200, reply: OWNER_REPLY };
-  if (isLockedSignalProbe(msg)) return { status: 200, reply: LOCKED_REPLY };
+  if (!msg) return { status: 200, reply: 'Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.', contactIntent: false, unanswered: false };
+  if (isOwnerProbe(msg)) return { status: 200, reply: OWNER_REPLY, contactIntent: false, unanswered: false };
+  if (isLockedSignalProbe(msg)) return { status: 200, reply: LOCKED_REPLY, contactIntent: false, unanswered: false };
   const topic = matchTopic(msg);
-  if (topic) return { status: 200, reply: topic.reply };
-  return { status: 200, reply: FALLBACK_REPLY };
+  if (topic) return { status: 200, reply: topic.reply, contactIntent: isContactIntent(msg), unanswered: false };
+  return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true };
 }
 
 module.exports = { answer, SUGGESTIONS, MAX_MESSAGE_LENGTH };

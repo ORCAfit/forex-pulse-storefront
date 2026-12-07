@@ -25,6 +25,20 @@
     return v.toFixed(DECIMALS[pair] || 4);
   }
 
+  // Visitor counting beacon (aggregate counts only — no personal data).
+  // Fires on chat opens and buy/checkout clicks; counting must never
+  // break the page, so failures are swallowed silently.
+  function trackEvent(event) {
+    try {
+      var payload = JSON.stringify({ event: event });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/stats/event', new Blob([payload], { type: 'application/json' }));
+      } else {
+        fetch('/api/stats/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true });
+      }
+    } catch (e) { /* counting only */ }
+  }
+
   async function refreshPrices() {
     try {
       const res = await fetch('/api/prices');
@@ -161,6 +175,7 @@
   document.addEventListener('click', function (e) {
     const btn = e.target.closest('.unlock-btn');
     if (!btn) return;
+    trackEvent('buy_click');
     const form = document.querySelector('.order-form[data-signal="' + btn.getAttribute('data-signal') + '"]');
     if (form) {
       form.hidden = false;
@@ -181,6 +196,7 @@
       alert('Please enter your name and a valid email.');
       return;
     }
+    trackEvent('buy_click');
     const btn = form.querySelector('button[type="submit"]');
     btn.disabled = true;
     btn.textContent = 'Starting secure checkout…';
@@ -218,6 +234,7 @@
       alert('Please enter your name and a valid email.');
       return;
     }
+    trackEvent('buy_click');
     const btn = form.querySelector('button[type="submit"]');
     const label = btn.textContent;
     btn.disabled = true;
@@ -385,6 +402,7 @@
 
     function openPanel() {
       panel.hidden = false;
+      trackEvent('chat_open');
       toggle.setAttribute('aria-expanded', 'true');
       if (!greeted) {
         greeted = true;

@@ -65,6 +65,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(stripe_session_id);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
+  -- Visitor counting (aggregate counts only — no cookies, no personal
+  -- data, no IP addresses, no fingerprinting). One row per metric per
+  -- day (ET), so the weekly check can read totals without any passkey.
+  CREATE TABLE IF NOT EXISTS visitor_counts (
+    day TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, metric)
+  );
 `);
 
 const nowIso = () => new Date().toISOString();
@@ -195,6 +204,33 @@ function listIndicatorOrders() {
   return db.prepare('SELECT * FROM indicator_orders ORDER BY created_at DESC').all();
 }
 
+// --- Visitor counting (aggregate only) ------------------------------------
+// Metrics: visit (landing page load), chat_open (Ask Forex Pulse panel
+// opened), question (agent message sent), buy_click (unlock button or a
+// checkout submit), contact_intent (visitor asked to be contacted / to
+// book a call / to speak to someone), unanswered (agent had no answer).
+const VISITOR_METRICS = ['visit', 'chat_open', 'question', 'buy_click', 'contact_intent', 'unanswered'];
+
+function todayET() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date());
+}
+
+function recordVisitorMetric(metric) {
+  if (!VISITOR_METRICS.includes(metric)) return;
+  db.prepare(`INSERT INTO visitor_counts (day, metric, count) VALUES (?,?,1)
+    ON CONFLICT(day, metric) DO UPDATE SET count = count + 1`).run(todayET(), metric);
+}
+
+function getVisitorStats() {
+  const rows = db.prepare('SELECT metric, SUM(count) AS total FROM visitor_counts GROUP BY metric').all();
+  const totals = {};
+  for (const m of VISITOR_METRICS) totals[m] = 0;
+  for (const r of rows) if (r.metric in totals) totals[r.metric] = r.total;
+  return totals;
+}
+
 module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
@@ -202,4 +238,5 @@ module.exports = {
   createIndicatorOrder, getIndicatorOrder, getIndicatorOrderByToken,
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,
+  recordVisitorMetric, getVisitorStats, VISITOR_METRICS,
 };

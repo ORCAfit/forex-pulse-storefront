@@ -73,7 +73,26 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static('public'));
 
-// --- helpers ---------------------------------------------------------------
+// --- visitor counting (aggregate counts only) ---------------------------
+// No cookies, no personal data, no IP addresses, no fingerprinting — just
+// daily totals in the SQLite DB (see src/db.js). Counting must never
+// break a page, so every call is wrapped in countSafe().
+function countSafe(metric) {
+  try { db.recordVisitorMetric(metric); } catch (e) { console.error('Visitor count failed:', e.message); }
+}
+
+// Light abuse guard for the client event endpoint: 30 events/min per IP.
+const statHits = new Map(); // ip -> [timestamps]
+function statThrottled(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hits = (statHits.get(key) || []).filter((t) => now - t < 60 * 1000);
+  if (hits.length >= 30) return true;
+  hits.push(now);
+  statHits.set(key, hits);
+  return false;
+}
+
 const NY = 'America/New_York';
 function todayInNY(d = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: NY, year: 'numeric', month: '2-digit', day: 'numeric' }).format(d);
@@ -165,6 +184,7 @@ async function fulfillIndicatorOrder(session, source) {
 
 // --- public routes ---------------------------------------------------------
 app.get('/', async (req, res) => {
+  countSafe('visit');
   try {
     const [{ prices: priceList, updatedAt }, cal] = await Promise.all([
       prices.getPrices(),
@@ -206,11 +226,37 @@ app.get('/api/prices', async (req, res) => {
 // Landing-page assistant: answers from a fixed public knowledge base
 // only (src/agent.js). It never reads the database, env vars, Owner
 // routes, Stripe keys, or any locked signal data — public info only.
+// Each answered question is counted (aggregate only, see countSafe).
 app.post('/api/agent/chat', (req, res) => {
   const message = req.body && typeof req.body.message === 'string' ? req.body.message : '';
   const out = agent.answer(message, req.ip);
   if (out.status === 429) return res.status(429).json({ error: out.reply });
+  countSafe('question');
+  if (out.unanswered) countSafe('unanswered');
+  if (out.contactIntent) countSafe('contact_intent');
   res.json({ reply: out.reply, suggestions: agent.SUGGESTIONS });
+});
+
+// Client-side visitor events: chat_open (Ask Forex Pulse panel opened)
+// and buy_click (unlock button or a checkout submit). Aggregate counts
+// only; the event name is whitelisted and nothing from the request is
+// stored — no cookies, no personal data, no IP addresses.
+app.post('/api/stats/event', (req, res) => {
+  if (statThrottled(req.ip)) return res.status(429).json({ error: 'Too many events — please try again shortly.' });
+  const event = req.body && req.body.event;
+  if (event !== 'chat_open' && event !== 'buy_click') return res.status(400).json({ error: 'Unknown event.' });
+  countSafe(event);
+  res.json({ ok: true });
+});
+
+// Public aggregate-only visitor stats (no passkey needed) for the weekly
+// check: totals only, nothing per-visitor and nothing identifiable.
+app.get('/api/visitor-stats', (req, res) => {
+  try {
+    res.json({ totals: db.getVisitorStats(), generated_at: new Date().toISOString() });
+  } catch (e) {
+    res.status(500).json({ error: 'Stats unavailable' });
+  }
 });
 
 // Create an order + Stripe Checkout session for a locked signal.
