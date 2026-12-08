@@ -723,7 +723,7 @@
           body: JSON.stringify({ contact: contact, reason: leadReason ? leadReason.value : 'other' }),
         }).then(function (res) { return res.json(); }).then(function (data) {
           if (data.ok) {
-            if (leadStatus) leadStatus.textContent = 'Thanks — your contact was saved. The owner will get back to you.';
+            if (leadStatus) leadStatus.textContent = 'Thanks — your contact was saved. Our team will get back to you shortly.';
             leadInput.value = '';
             if (btn) btn.textContent = 'Saved';
           } else {

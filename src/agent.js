@@ -36,9 +36,9 @@ function rateLimited(ip) {
 
 const LOCKED_REPLY = 'I can\'t show that — a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20. After payment through secure Stripe Checkout the signal unlocks automatically and the details are emailed to you. The Forex Signals section on this page shows which pairs have a signal available today.';
 const OWNER_REPLY = 'I can\'t help with owner access, passcodes or account keys. If you are the owner, use the Owner link at the bottom of this page.';
-const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community. If you\'d like the owner to get back to you — for example if you have a question about the 5 PM signal update — just leave your email address or Telegram handle here.';
-const LEAD_ASK_REPLY = 'Sure — type your email address or Telegram handle here (for example @yourname) and I\'ll pass it to the owner, who will get back to you. Your contact is only used for that reply — it is never shared. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
-const LEAD_SAVED_REPLY = 'Thanks — I\'ve passed that to the owner, who will get back to you. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
+const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community. If you\'d like our team to get back to you shortly — for example if you have a question about the 5 PM signal update — just leave your email address or Telegram handle here.';
+const LEAD_ASK_REPLY = 'Sure — type your email address or Telegram handle here (for example @yourname) and I\'ll pass it to our team, who will get back to you shortly. Your contact is only used for that reply — it is never shared. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
+const LEAD_SAVED_REPLY = 'Thanks — I\'ve passed that to our team, who will get back to you shortly. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
 
 const SUGGESTIONS = [
   'How much is a signal?',
@@ -78,7 +78,7 @@ const TOPICS = [
   {
     id: 'when-posted',
     keys: ['when are signals posted', 'what time are signals', 'when is the signal', 'signal time', '5 pm', '5pm', 'posted today', 'new signal today', 'when do signals come out'],
-    reply: 'Signals are posted Sunday through Thursday at 5:00 PM New York time. A pair with a new signal today flashes with a NEW badge on this page — that flashing badge means a new signal is available for purchase — and the signal stays available until it is closed. There are no signals on Friday or Saturday. Want to be told when a new signal posts? Leave your email address or Telegram handle here and the owner will get back to you.',
+    reply: 'Signals are posted Sunday through Thursday at 5:00 PM New York time. A pair with a new signal today flashes with a NEW badge on this page — that flashing badge means a new signal is available for purchase — and the signal stays available until it is closed. There are no signals on Friday or Saturday. Want to be told when a new signal posts? Leave your email address or Telegram handle here and our team will get back to you shortly.',
   },
   {
     id: 'which-pairs',

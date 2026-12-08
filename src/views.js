@@ -420,7 +420,7 @@ function agentWidget() {
         <button type="submit" class="btn btn-gold fp-agent-lead-send">Leave contact</button>
         <p class="fp-agent-lead-status" id="fp-agent-lead-status" role="status"></p>
       </form>
-      <p class="fp-agent-lead-note">The owner will get back to you. No signal is promised — a signal's direction, entry, take profit and stop loss stay locked until it is bought for $20.</p>
+      <p class="fp-agent-lead-note">Our team will get back to you shortly. No signal is promised — a signal's direction, entry, take profit and stop loss stay locked until it is bought for $20.</p>
     </div>
     <p class="fp-agent-note">Answers come from the public information on this page. Tap Mic to speak your question, or Voice to hear replies read aloud. Test voice checks your sound.</p>
   </div>
