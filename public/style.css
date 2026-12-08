@@ -523,6 +523,20 @@ input, select {
 .fp-agent-form { display: flex; gap: 8px; padding: 0 12px 10px; }
 .fp-agent-form input { margin: 0; flex: 1; min-width: 0; }
 .fp-agent-send { flex: none; padding: 9px 14px; }
+/* Lead capture (assistant panel): visitor leaves an email or Telegram
+   handle so the owner can get back to them. Owner-only storage. */
+.fp-agent-lead { padding: 0 12px 10px; border-top: 1px solid var(--border); }
+.fp-agent-lead-toggle {
+  background: none; border: none; color: var(--gold); font-size: 0.85rem;
+  font-weight: 700; padding: 10px 0 0; cursor: pointer; text-align: left;
+}
+.fp-agent-lead-form { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
+.fp-agent-lead-form[hidden] { display: none; }
+.fp-agent-lead-form input, .fp-agent-lead-form select { margin: 0; width: 100%; }
+.fp-agent-lead-send { padding: 9px 14px; }
+.fp-agent-lead-status { margin: 0; font-size: 0.85rem; color: var(--gold); }
+.fp-agent-lead-status:empty { display: none; }
+.fp-agent-lead-note { margin: 8px 0 0; font-size: 0.78rem; color: var(--muted); }
 .fp-agent-note { padding: 0 12px 12px; margin: 0; }
 .fp-agent-head-btns { display: flex; align-items: center; gap: 4px; }
 .fp-agent-voice {
