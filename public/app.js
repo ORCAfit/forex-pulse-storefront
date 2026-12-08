@@ -282,6 +282,7 @@
       'What is a D1 signal?',
       'How do I unlock a signal?',
       'What is FLR?',
+      'What is FBPI?',
       'What is the bundle?',
     ];
     var greeted = false;
