@@ -422,7 +422,7 @@ function agentWidget() {
       </form>
       <p class="fp-agent-lead-note">The owner will get back to you. No signal is promised — a signal's direction, entry, take profit and stop loss stay locked until it is bought for $20.</p>
     </div>
-    <p class="fp-agent-note">Answers come from the public information on this page. Tap Mic to speak your question, or Voice to hear replies read aloud. Test voice checks your sound. Trading involves risk — signals are not guaranteed.</p>
+    <p class="fp-agent-note">Answers come from the public information on this page. Tap Mic to speak your question, or Voice to hear replies read aloud. Test voice checks your sound.</p>
   </div>
 </div>`;
 }
@@ -519,8 +519,8 @@ ${calendarSection(calendar || { events: [], ok: false })}
 </section>
 
 <footer class="site-foot">
-  <p class="risk-note">Trading involves risk. Signals are not guaranteed.</p>
   <p class="fine">Prices may be delayed. This app is for tracking your own signals — it is not financial advice.</p>
+  <p class="fine"><b>Risk Disclaimer:</b> Trading foreign exchange on margin carries a high level of risk and may not be suitable for all investors. The high degree of leverage can work against you as well as for you. Before deciding to trade, you should carefully consider your investment objectives, level of experience, and risk appetite. The possibility exists that you could sustain a loss of some or all of your initial investment, and you should not invest money that you cannot afford to lose. You should be aware of all the risks associated with trading and seek advice from an independent, suitably licensed financial advisor if you have any doubts. The signals, indicators, and information provided on this website are for informational purposes only and do not constitute financial, investment, legal, or tax advice. We do not provide personalized trading advice or trade recommendations. Past performance of any trading system or signal is not necessarily indicative of future results. There are no guarantees that you will achieve profits or avoid losses. Any information provided should be independently verified, and you are solely responsible for your own research, due diligence, and risk assessment before entering any trade. To the fullest extent permitted by law, Forex Pulse, its founder, and its affiliates shall not be held liable for any direct, indirect, incidental, or consequential damages arising from your use of the information provided on this website.</p>
   <p class="owner-link"><a href="/owner">Owner</a></p>
 </footer>
 
@@ -712,7 +712,6 @@ function successPage({ order, signal, emailSent }) {
   </tbody></table>
   <p>${emailSent ? 'A confirmation email with these details was sent to ' + esc(order.buyer_email) + '.' : 'Save this page — your unlock link was also emailed to you if email is configured.'}</p>
   <p>Your unlock link (bookmark it): <a href="/unlock/${esc(order.access_token)}">View this signal any time</a></p>
-  <p class="risk-note">Trading involves risk. Signals are not guaranteed.</p>
   <p><a href="/">← Back to Forex Pulse</a></p>
 </section>`);
 }
@@ -732,7 +731,6 @@ function unlockPage({ order, signal }) {
     <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
     <tr><td><b>Posted</b></td><td>${fmtTime(signal.created_at)}</td></tr>
   </tbody></table>
-  <p class="risk-note">Trading involves risk. Signals are not guaranteed.</p>
   <p><a href="/">← Back to Forex Pulse</a></p>
 </section>`);
 }
