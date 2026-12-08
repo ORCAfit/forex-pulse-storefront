@@ -60,7 +60,7 @@ const TOPICS = [
   {
     id: 'what-is-d1',
     keys: ['what is a d1', 'what is d1', 'what is a signal', 'how do signals work', 'what are signals', 'd1 signal', 'daily signal', 'what does d1 mean'],
-    reply: 'A D1 signal is one signal per pair, posted once a day on weekdays at 5:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on shorter timeframes — H4, H1, M30 and M15 — must follow the daily trend. The direction and levels stay locked until the signal is bought for $20.',
+    reply: 'A D1 signal is one signal per pair, posted once a day on weekdays at 5:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on the H4, H1, M30 and M15 timeframes must be made in the D1 signal trend. The direction and levels stay locked until the signal is bought for $20.',
   },
   {
     id: 'signal-price',
