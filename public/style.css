@@ -527,7 +527,7 @@ input, select {
    handle so the owner can get back to them. Owner-only storage. */
 .fp-agent-lead { padding: 0 12px 10px; border-top: 1px solid var(--border); }
 .fp-agent-lead-toggle {
-  background: none; border: none; color: var(--gold); font-size: 0.85rem;
+  background: none; border: none; color: var(--text); font-size: 0.85rem;
   font-weight: 700; padding: 10px 0 6px; cursor: pointer; text-align: left;
   line-height: 1.4;
 }
