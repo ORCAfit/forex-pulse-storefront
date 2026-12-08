@@ -409,11 +409,11 @@ function agentWidget() {
       <button type="submit" class="btn btn-gold fp-agent-send">Send</button>
     </form>
     <div class="fp-agent-lead">
-      <button type="button" class="fp-agent-lead-toggle" id="fp-agent-lead-toggle">Have a question about the 5 PM signal? Leave your contact</button>
+      <button type="button" class="fp-agent-lead-toggle" id="fp-agent-lead-toggle">Have a question about the 5 PM signal update? Leave your contact</button>
       <form class="fp-agent-lead-form" id="fp-agent-lead-form" hidden>
         <input type="text" id="fp-agent-lead-input" placeholder="Email or Telegram handle (e.g. @yourname)" autocomplete="off" maxlength="120">
         <select id="fp-agent-lead-reason" aria-label="Why are you leaving your contact?">
-          <option value="signal_5pm">I have a question about the 5 PM signal</option>
+          <option value="signal_5pm">I have a question about the 5 PM signal update</option>
           <option value="unanswered">My question wasn't answered</option>
           <option value="other">Something else</option>
         </select>
@@ -636,12 +636,12 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
 
 <section class="card">
   <h2>Leads</h2>
-  <p class="fine">Visitors who left an email address or Telegram handle through Ask Forex Pulse — because the assistant could not answer them, or because they have a question about the 5 PM signal. Owner-only: leads are never shown anywhere public. Reply to the visitor yourself; nothing here promises a signal.</p>
+  <p class="fine">Visitors who left an email address or Telegram handle through Ask Forex Pulse — because the assistant could not answer them, or because they have a question about the 5 PM signal update. Owner-only: leads are never shown anywhere public. Reply to the visitor yourself; nothing here promises a signal.</p>
   ${(leads || []).length ? `<table class="tbl"><thead><tr><th>Contact</th><th>Type</th><th>Reason</th><th>Left</th><th>Status</th><th>Actions</th></tr></thead><tbody>
   ${leads.map((l) => `<tr>
     <td>${esc(l.contact)}${l.note ? `<br><span class="fine">${esc(l.note)}</span>` : ''}</td>
     <td>${esc(l.contact_type)}</td>
-    <td>${l.reason === 'signal_5pm' ? 'Has a question about the 5 PM signal' : l.reason === 'unanswered' ? 'Question not answered' : 'Other'}</td>
+    <td>${l.reason === 'signal_5pm' ? 'Has a question about the 5 PM signal update' : l.reason === 'unanswered' ? 'Question not answered' : 'Other'}</td>
     <td>${fmtTime(l.created_at)}</td>
     <td>${l.status === 'contacted' ? 'Contacted' : 'New'}</td>
     <td>${l.status === 'new' ? `<form method="post" action="/owner/leads/${l.id}/contacted" style="display:inline"><button class="btn btn-small">Mark contacted</button></form>` : ''}
