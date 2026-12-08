@@ -399,7 +399,7 @@ function indicatorsSection(avail) {
 function alertsSection() {
   return `<section class="card" id="signal-alerts">
   <h2>Get signal alerts</h2>
-  <p class="dash-sub">New D1 signals post Sunday through Thursday at 5:00 PM New York time. Pick one way to hear about it — we'll only tell you a new signal has been posted, never the signal itself.</p>
+  <p class="dash-sub">New D1 signals post Sunday through Thursday at 5:00 PM New York time. Pick one way to hear about it — we'll tell you when a new signal has been posted.</p>
   <div class="alert-options">
     <a class="btn alert-btn alert-telegram" href="https://t.me/forex_pulse_daily" target="_blank" rel="noopener">Telegram — join the channel</a>
     <a class="btn alert-btn alert-discord" href="https://discord.gg/CaYUYMrNx" target="_blank" rel="noopener">Discord — join the server</a>
