@@ -85,7 +85,7 @@ const TOPICS = [
   {
     id: 'flr',
     keys: ['flr', 'level radar', 'forex level radar'],
-    reply: 'Forex Level Radar Pro (FLR) is an MT4 indicator, $149 one-time. It puts the levels that matter on one dashboard — previous day high, low, close and open, session highs and lows, opening range — plus a touch probability for each level and a scoreboard. It is analytical only and never places a trade. You get the compiled MT4 file (.ex4), 3 presets, documents and sample data.',
+    reply: 'Forex Level Radar Pro (FLR) is a one-time $149 MT4 analytical indicator that puts the key levels that matter on one dashboard, with session context, touch probabilities, and a scoreboard. It never places a trade. You get the compiled MT4 file (.ex4), 3 presets, documents and sample data.',
   },
   {
     id: 'fbpi',
