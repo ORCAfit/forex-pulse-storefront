@@ -66,8 +66,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
   -- Leads left by visitors through Ask Forex Pulse: an email address
-  -- or a Telegram handle, to connect about the 5 PM signal update or
-  -- because the assistant could not answer. Owner-only — never shown publicly, never used
+  -- or a Telegram handle, to get in touch about the 5 PM signal update
+  -- or because the assistant could not answer. Owner-only — never shown publicly, never used
   -- for anything except the owner getting back to that visitor.
   CREATE TABLE IF NOT EXISTS leads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
