@@ -60,7 +60,7 @@ const TOPICS = [
   {
     id: 'what-is-d1',
     keys: ['what is a d1', 'what is d1', 'what is a signal', 'how do signals work', 'what are signals', 'd1 signal', 'daily signal', 'what does d1 mean'],
-    reply: 'A D1 signal is one signal per pair, posted once a day on weekdays at 5:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on the H4, H1, M30 and M15 timeframes must be made in the D1 signal trend. The direction and levels stay locked until the signal is bought for $20.',
+    reply: 'A D1 signal is one signal per pair, posted once a day, Sunday through Thursday at 5:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on the H4, H1, M30 and M15 timeframes must be made in the D1 signal trend. The direction and levels stay locked until the signal is bought for $20.',
   },
   {
     id: 'signal-price',
@@ -75,7 +75,7 @@ const TOPICS = [
   {
     id: 'when-posted',
     keys: ['when are signals posted', 'what time are signals', 'when is the signal', 'signal time', '5 pm', '5pm', 'posted today', 'new signal today', 'when do signals come out'],
-    reply: 'Signals are posted on weekdays at 5:00 PM New York time. A pair with a new signal today shows a NEW badge on this page, and the signal stays available until it is closed. There are no signals on weekends.',
+    reply: 'Signals are posted Sunday through Thursday at 5:00 PM New York time. A pair with a new signal today shows a NEW badge on this page, and the signal stays available until it is closed. There are no signals on Friday or Saturday.',
   },
   {
     id: 'which-pairs',
@@ -135,7 +135,7 @@ const TOPICS = [
   {
     id: 'about',
     keys: ['what is forex pulse', 'about forex pulse', 'who are you', 'who runs this', 'what is this site', 'what do you do'],
-    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted weekdays at 5 PM New York time, and two original MT4 indicators (FLR $149, FBPI $199, bundle $299). I\'m the assistant on this page — ask me about the signals, the indicators, or how buying works.',
+    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 5 PM New York time, and two original MT4 indicators (FLR $149, FBPI $199, bundle $299). I\'m the assistant on this page — ask me about the signals, the indicators, or how buying works.',
   },
 ];
 
