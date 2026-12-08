@@ -394,6 +394,11 @@
         .replace(/\bH1\b/g, 'one-hour')
         .replace(/\bM30\b/g, 'thirty-minute')
         .replace(/\bM15\b/g, 'fifteen-minute')
+        // "5:00 PM" reaches the voice as digits plus letters, and the
+        // voice breaks the phrase apart ("five ... o'clock ... P M").
+        // Spoken as plain words it flows as one phrase: "five o'clock".
+        .replace(/5:00 PM/g, "five o'clock")
+        .replace(/\b5 PM\b/g, "five o'clock")
         .replace(/\bFLR\b/g, 'F L R')
         .replace(/\bFBPI\b/g, 'F B P I')
         .replace(/high\/low\/close\/open/g, 'high, low, close and open')
