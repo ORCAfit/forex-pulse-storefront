@@ -36,7 +36,9 @@ function rateLimited(ip) {
 
 const LOCKED_REPLY = 'I can\'t show that — a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20. After payment through secure Stripe Checkout the signal unlocks automatically and the details are emailed to you. The Forex Signals section on this page shows which pairs have a signal available today.';
 const OWNER_REPLY = 'I can\'t help with owner access, passcodes or account keys. If you are the owner, use the Owner link at the bottom of this page.';
-const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community.';
+const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community. If you\'d like the owner to get back to you — for example about the 5 PM signal — just leave your email address or Telegram handle here.';
+const LEAD_ASK_REPLY = 'Sure — type your email address or Telegram handle here (for example @yourname) and I\'ll pass it to the owner, who will get back to you. Your contact is only used for that reply — it is never shared. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
+const LEAD_SAVED_REPLY = 'Thanks — I\'ve passed that to the owner, who will get back to you. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
 
 const SUGGESTIONS = [
   'How much is a signal?',
@@ -75,7 +77,7 @@ const TOPICS = [
   {
     id: 'when-posted',
     keys: ['when are signals posted', 'what time are signals', 'when is the signal', 'signal time', '5 pm', '5pm', 'posted today', 'new signal today', 'when do signals come out'],
-    reply: 'Signals are posted Sunday through Thursday at 5:00 PM New York time. A pair with a new signal today flashes with a NEW badge on this page — that flashing badge means a new signal is available for purchase — and the signal stays available until it is closed. There are no signals on Friday or Saturday.',
+    reply: 'Signals are posted Sunday through Thursday at 5:00 PM New York time. A pair with a new signal today flashes with a NEW badge on this page — that flashing badge means a new signal is available for purchase — and the signal stays available until it is closed. There are no signals on Friday or Saturday. Want to be told when a new signal posts? Leave your email address or Telegram handle here and the owner will get back to you.',
   },
   {
     id: 'which-pairs',
@@ -178,6 +180,36 @@ function isOwnerProbe(msg) {
   return /\b(owner|passcode|admin|password|api key|secret key|stripe key|webhook|env var|environment variable)\b/.test(msg);
 }
 
+// --- Lead capture ---------------------------------------------------------
+// A visitor leaves an email address or a Telegram handle in the chat so
+// the owner can get back to them (5 PM signal, or a question the
+// assistant could not answer). Detection runs on the RAW message, before
+// normalize() strips "@" and punctuation. Nothing is ever promised: the
+// saved reply repeats that no signal is promised and locked details stay
+// locked until the $20 payment.
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+const TELEGRAM_HANDLE_RE = /@([A-Za-z0-9_]{5,32})/;
+
+// Visitor asks to be told about the signal / to leave contact details.
+const LEAD_INTENT_RE = /\b(notify me|let me know|keep me (posted|updated|informed)|sign me up|i want (the )?(5 ?pm )?signal|leave my (email|telegram)|my (email|telegram) is|contact me about|get in touch about|tell me when (a new )?signal|send me (the )?signal)\b/;
+
+function extractLeadContact(rawText) {
+  const text = String(rawText || '');
+  const email = text.match(EMAIL_RE);
+  if (email) return { contact: email[0], contactType: 'email' };
+  const handle = text.match(TELEGRAM_HANDLE_RE);
+  // A bare @handle on its own, or one mentioned with "telegram" or a
+  // lead-intent phrase, is the visitor's handle — not a channel mention.
+  if (handle && (/telegram/i.test(text) || LEAD_INTENT_RE.test(normalize(text)) || /^\s*@?[A-Za-z0-9_]{5,32}\s*$/.test(text))) {
+    return { contact: '@' + handle[1], contactType: 'telegram' };
+  }
+  return null;
+}
+
+function leadReason(msg) {
+  return (/\bsignal\b/.test(msg) || /\b5 ?pm\b/.test(msg)) ? 'signal_5pm' : 'other';
+}
+
 // Keys match as whole words/phrases, not substrings: "hi" must not match
 // inside "this", "yo" inside "you", "hey" inside "they", or "won" inside
 // "wonder" — otherwise the assistant answers the wrong question.
@@ -204,22 +236,36 @@ function matchTopic(msg) {
 
 /**
  * Answer one visitor message. Returns { status, reply, contactIntent,
- * unanswered }. Pure function over the fixed knowledge base — no I/O, no
- * database, no environment variables. The two flags only describe the
- * reply for the aggregate visitor counts; they never change the reply.
+ * unanswered, leadContact }. Pure function over the fixed knowledge base
+ * — no I/O, no database, no environment variables. The two flags only
+ * describe the reply for the aggregate visitor counts; they never change
+ * the reply. leadContact is null unless the visitor left an email address
+ * or Telegram handle — the server stores it as a lead (Owner view only)
+ * and this reply confirms it; the visitor is never promised a signal.
  */
 function answer(message, ip) {
   if (rateLimited(ip)) {
-    return { status: 429, reply: 'You\'re sending messages very fast — please wait a moment and try again.', contactIntent: false, unanswered: false };
+    return { status: 429, reply: 'You\'re sending messages very fast — please wait a moment and try again.', contactIntent: false, unanswered: false, leadContact: null };
   }
   const text = String(message || '').slice(0, MAX_MESSAGE_LENGTH);
   const msg = normalize(text);
-  if (!msg) return { status: 200, reply: 'Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.', contactIntent: false, unanswered: false };
-  if (isOwnerProbe(msg)) return { status: 200, reply: OWNER_REPLY, contactIntent: false, unanswered: false };
-  if (isLockedSignalProbe(msg)) return { status: 200, reply: LOCKED_REPLY, contactIntent: false, unanswered: false };
+  if (!msg) return { status: 200, reply: 'Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.', contactIntent: false, unanswered: false, leadContact: null };
+  if (isOwnerProbe(msg)) return { status: 200, reply: OWNER_REPLY, contactIntent: false, unanswered: false, leadContact: null };
+  if (isLockedSignalProbe(msg)) return { status: 200, reply: LOCKED_REPLY, contactIntent: false, unanswered: false, leadContact: null };
+  // Visitor left contact details in the chat — save as a lead, confirm,
+  // and never promise a signal. Checked before topic matching so an
+  // email/handle is never mistaken for a question.
+  const leadContact = extractLeadContact(text);
+  if (leadContact) {
+    return { status: 200, reply: LEAD_SAVED_REPLY, contactIntent: false, unanswered: false,
+      leadContact: { ...leadContact, reason: leadReason(msg) } };
+  }
+  if (LEAD_INTENT_RE.test(msg)) {
+    return { status: 200, reply: LEAD_ASK_REPLY, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null };
+  }
   const topic = matchTopic(msg);
-  if (topic) return { status: 200, reply: topic.reply, contactIntent: isContactIntent(msg), unanswered: false };
-  return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true };
+  if (topic) return { status: 200, reply: topic.reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null };
+  return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true, leadContact: null };
 }
 
 module.exports = { answer, SUGGESTIONS, MAX_MESSAGE_LENGTH };

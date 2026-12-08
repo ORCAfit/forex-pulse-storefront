@@ -692,5 +692,48 @@
       e.preventDefault();
       send(input.value);
     });
+
+    // Lead capture (assistant panel): visitor leaves an email address or
+    // Telegram handle so the owner can get back to them. Stored for the
+    // Owner view only — never shown publicly. No signal is promised.
+    (function () {
+      var leadToggle = document.getElementById('fp-agent-lead-toggle');
+      var leadForm = document.getElementById('fp-agent-lead-form');
+      var leadInput = document.getElementById('fp-agent-lead-input');
+      var leadReason = document.getElementById('fp-agent-lead-reason');
+      var leadStatus = document.getElementById('fp-agent-lead-status');
+      if (!leadToggle || !leadForm || !leadInput) return;
+      leadToggle.addEventListener('click', function () {
+        leadForm.hidden = !leadForm.hidden;
+        if (!leadForm.hidden) leadInput.focus();
+      });
+      leadForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var contact = leadInput.value.trim();
+        if (!contact) {
+          if (leadStatus) leadStatus.textContent = 'Please enter your email address or Telegram handle.';
+          return;
+        }
+        var btn = leadForm.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+        fetch('/api/agent/lead', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contact: contact, reason: leadReason ? leadReason.value : 'other' }),
+        }).then(function (res) { return res.json(); }).then(function (data) {
+          if (data.ok) {
+            if (leadStatus) leadStatus.textContent = 'Thanks — your contact was saved. The owner will get back to you.';
+            leadInput.value = '';
+            if (btn) btn.textContent = 'Saved';
+          } else {
+            if (leadStatus) leadStatus.textContent = data.error || 'Could not save that — please try again.';
+            if (btn) { btn.disabled = false; btn.textContent = 'Leave contact'; }
+          }
+        }).catch(function () {
+          if (leadStatus) leadStatus.textContent = 'Could not save that — please try again.';
+          if (btn) { btn.disabled = false; btn.textContent = 'Leave contact'; }
+        });
+      });
+    })();
   })();
 })();

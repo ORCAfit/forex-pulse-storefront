@@ -65,6 +65,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(stripe_session_id);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
+  -- Leads left by visitors through Ask Forex Pulse: an email address
+  -- or a Telegram handle, for the 5 PM signal or because the assistant
+  -- could not answer. Owner-only — never shown publicly, never used
+  -- for anything except the owner getting back to that visitor.
+  CREATE TABLE IF NOT EXISTS leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contact TEXT NOT NULL,
+    contact_type TEXT NOT NULL CHECK (contact_type IN ('email','telegram')),
+    reason TEXT NOT NULL CHECK (reason IN ('unanswered','signal_5pm','other')),
+    note TEXT,
+    status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted')),
+    created_at TEXT NOT NULL,
+    contacted_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+  CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
   -- Visitor counting (aggregate counts only — no cookies, no personal
   -- data, no IP addresses, no fingerprinting). One row per metric per
   -- day (ET), so the weekly check can read totals without any passkey.
@@ -161,6 +177,47 @@ function countWonLost() {
   return { won: row.won || 0, lost: row.lost || 0 };
 }
 
+// Win/loss per pair, from finished signals only (status won/lost).
+// One row per pair that has at least one finished signal.
+function pairWinLoss() {
+  return db.prepare(`
+    SELECT pair,
+      SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won,
+      SUM(CASE WHEN status='lost' THEN 1 ELSE 0 END) AS lost,
+      SUM(CASE WHEN status IN ('won','lost') THEN 1 ELSE 0 END) AS finished
+    FROM signals
+    WHERE status IN ('won','lost')
+    GROUP BY pair ORDER BY pair
+  `).all();
+}
+
+// --- Leads (Ask Forex Pulse lead capture — Owner view only) --------------
+function createLead({ contact, contactType, reason, note }) {
+  const ts = nowIso();
+  const r = db.prepare(
+    'INSERT INTO leads (contact, contact_type, reason, note, status, created_at) VALUES (?,?,?,?,?,?)'
+  ).run(contact, contactType, reason, note || null, 'new', ts);
+  return getLead(r.lastInsertRowid);
+}
+
+function getLead(id) {
+  return db.prepare('SELECT * FROM leads WHERE id = ?').get(id) || null;
+}
+
+function listLeads() {
+  return db.prepare('SELECT * FROM leads ORDER BY created_at DESC').all();
+}
+
+function setLeadContacted(id) {
+  const ts = nowIso();
+  db.prepare("UPDATE leads SET status = 'contacted', contacted_at = ? WHERE id = ?").run(ts, id);
+  return getLead(id);
+}
+
+function deleteLead(id) {
+  db.prepare('DELETE FROM leads WHERE id = ?').run(id);
+}
+
 // --- Indicator orders (MT4 .ex4 sales; separate from signal orders) -------
 function createIndicatorOrder({ product, buyerName, buyerEmail, accessToken, amountCents }) {
   const ts = nowIso();
@@ -209,7 +266,7 @@ function listIndicatorOrders() {
 // opened), question (agent message sent), buy_click (unlock button or a
 // checkout submit), contact_intent (visitor asked to be contacted / to
 // book a call / to speak to someone), unanswered (agent had no answer).
-const VISITOR_METRICS = ['visit', 'chat_open', 'question', 'buy_click', 'contact_intent', 'unanswered'];
+const VISITOR_METRICS = ['visit', 'chat_open', 'question', 'buy_click', 'contact_intent', 'unanswered', 'lead'];
 
 function todayET() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -234,7 +291,8 @@ function getVisitorStats() {
 module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
-  markOrderPaid, setOrderEmailStatus, listOrders, countWonLost,
+  markOrderPaid, setOrderEmailStatus, listOrders, countWonLost, pairWinLoss,
+  createLead, getLead, listLeads, setLeadContacted, deleteLead,
   createIndicatorOrder, getIndicatorOrder, getIndicatorOrderByToken,
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,

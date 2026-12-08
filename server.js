@@ -20,6 +20,8 @@ const auth = require('./src/auth');
 const mail = require('./src/mail');
 const indicators = require('./src/indicators');
 const agent = require('./src/agent');
+const notify = require('./src/notify');
+const health = require('./src/health');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -227,14 +229,63 @@ app.get('/api/prices', async (req, res) => {
 // only (src/agent.js). It never reads the database, env vars, Owner
 // routes, Stripe keys, or any locked signal data — public info only.
 // Each answered question is counted (aggregate only, see countSafe).
+// LEAD CAPTURE: if the visitor left an email address or Telegram handle
+// in the chat, the agent flags it (out.leadContact) and the lead is
+// stored here for the Owner view only — the visitor is never promised
+// a signal, and the reply already says so.
 app.post('/api/agent/chat', (req, res) => {
   const message = req.body && typeof req.body.message === 'string' ? req.body.message : '';
   const out = agent.answer(message, req.ip);
   if (out.status === 429) return res.status(429).json({ error: out.reply });
+  if (out.leadContact) {
+    try {
+      db.createLead({ ...out.leadContact, note: String(message).slice(0, 200) });
+      countSafe('lead');
+    } catch (e) { console.error('Lead save failed:', e.message); }
+  }
   countSafe('question');
   if (out.unanswered) countSafe('unanswered');
   if (out.contactIntent) countSafe('contact_intent');
   res.json({ reply: out.reply, suggestions: agent.SUGGESTIONS });
+});
+
+// Lead capture form (in the assistant panel): a visitor leaves an email
+// address or a Telegram handle so the owner can get back to them about
+// the 5 PM signal or an unanswered question. Stored for the Owner view
+// only — never shown publicly, never used for anything else. No signal
+// is ever promised here.
+const leadHits = new Map(); // ip -> [timestamps]
+function leadThrottled(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hits = (leadHits.get(key) || []).filter((t) => now - t < 60 * 1000);
+  if (hits.length >= 10) return true;
+  hits.push(now);
+  leadHits.set(key, hits);
+  return false;
+}
+const LEAD_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LEAD_TELEGRAM_RE = /^@?[A-Za-z0-9_]{5,32}$/;
+app.post('/api/agent/lead', (req, res) => {
+  if (leadThrottled(req.ip)) return res.status(429).json({ error: 'Too many requests — please try again shortly.' });
+  const rawContact = req.body && typeof req.body.contact === 'string' ? req.body.contact.trim() : '';
+  const reason = req.body && ['signal_5pm', 'unanswered', 'other'].includes(req.body.reason) ? req.body.reason : 'other';
+  let contact = null;
+  let contactType = null;
+  if (LEAD_EMAIL_RE.test(rawContact)) { contact = rawContact; contactType = 'email'; }
+  else if (LEAD_TELEGRAM_RE.test(rawContact)) {
+    contact = rawContact.startsWith('@') ? rawContact : '@' + rawContact;
+    contactType = 'telegram';
+  }
+  if (!contact) return res.status(400).json({ error: 'Please enter a valid email address or Telegram handle (for example @yourname).' });
+  try {
+    db.createLead({ contact, contactType, reason, note: 'Left via the assistant panel.' });
+    countSafe('lead');
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('Lead save failed:', e.message);
+    res.status(500).json({ error: 'Could not save that — please try again.' });
+  }
 });
 
 // --- Paid voice for the landing-page assistant (ElevenLabs) -------------
@@ -511,11 +562,35 @@ app.get('/owner/logout', (req, res) => {
   res.redirect('/');
 });
 
-app.get('/owner', auth.requireOwner, (req, res) => {
+app.get('/owner', auth.requireOwner, async (req, res) => {
+  const allSignals = db.listSignals();
+  // Today's finished signals per pair, for the daily summary (New York day).
+  const todayStats = {};
+  for (const s of allSignals) {
+    if ((s.status === 'won' || s.status === 'lost') && s.closed_at && isToday(s.closed_at)) {
+      todayStats[s.pair] = todayStats[s.pair] || { won: 0, lost: 0 };
+      todayStats[s.pair][s.status === 'won' ? 'won' : 'lost'] += 1;
+    }
+  }
+  // Store health must never break the Owner page — a failed check just
+  // shows as unavailable in the view.
+  let storeHealth = null;
+  try {
+    storeHealth = await health.getStoreHealth({ stripe, mail, db, notify });
+  } catch (e) { console.error('Store health failed:', e.message); }
   res.send(views.ownerPage({
-    signals: db.listSignals(),
+    signals: allSignals,
     orders: db.listOrders(),
     indicatorOrders: db.listIndicatorOrders(),
+    leads: db.listLeads(),
+    pairStats: db.pairWinLoss(),
+    todayPairStats: todayStats,
+    // Owner-only auto-built daily summary (same builder as the public
+    // "Today" card, but with per-pair win/loss for finished signals).
+    // No live prices here, so open-signal pips read null — the Owner
+    // page shows direction and levels, never the public locked view.
+    dailySummary: buildSummary(allSignals, {}),
+    storeHealth,
     smtpConfigured: mail.smtpConfigured(),
     notice: req.query.notice || null,
     error: req.query.error || null,
@@ -535,7 +610,10 @@ app.post('/owner/signals', auth.requireOwner, (req, res) => {
   const { direction, pair, entry, take_profit, stop_loss } = req.body;
   const err = validSignalInput(direction, pair, entry, take_profit, stop_loss);
   if (err) return res.redirect(`/owner?error=${encodeURIComponent(err)}`);
-  db.createSignal({ pair, direction, entry: Number(entry), takeProfit: Number(take_profit), stopLoss: Number(stop_loss) });
+  const signal = db.createSignal({ pair, direction, entry: Number(entry), takeProfit: Number(take_profit), stopLoss: Number(stop_loss) });
+  // 5 PM notice to Telegram + Discord (direction-free; see src/notify.js).
+  // Fire and forget — a notice failure must never block posting the signal.
+  notify.postSignalNotice(signal).catch((e) => console.error('Signal notice failed:', e.message));
   res.redirect('/owner?notice=' + encodeURIComponent(`${direction} signal for ${pair} posted.`));
 });
 
@@ -582,6 +660,17 @@ app.post('/owner/indicator-orders/:id/resend', auth.requireOwner, async (req, re
   res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 
+// Leads (Owner view only): mark a lead contacted once the owner has
+// replied, or delete it (e.g. spam). Leads are never shown publicly.
+app.post('/owner/leads/:id/contacted', auth.requireOwner, (req, res) => {
+  db.setLeadContacted(Number(req.params.id));
+  res.redirect('/owner');
+});
+app.post('/owner/leads/:id/delete', auth.requireOwner, (req, res) => {
+  db.deleteLead(Number(req.params.id));
+  res.redirect('/owner');
+});
+
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 app.listen(PORT, () => {
@@ -589,4 +678,6 @@ app.listen(PORT, () => {
   console.log(`Stripe: ${stripe ? 'configured' : 'NOT configured (STRIPE_SECRET_KEY missing)'}`);
   console.log(`Voice: ${process.env.ELEVENLABS_API_KEY ? 'ElevenLabs configured' : 'NOT configured — assistant falls back to browser speech'}`);
   console.log(`Email: ${mail.smtpConfigured() ? 'SMTP configured' : 'NOT configured — buyer emails will show as manual-send in Orders'}`);
+  const noticeCfg = notify.configured();
+  console.log(`5 PM notices: Telegram ${noticeCfg.telegram ? 'configured' : 'NOT configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHANNEL_ID missing)'}; Discord ${noticeCfg.discord ? 'configured' : 'NOT configured (DISCORD_WEBHOOK_URL missing)'}`);
 });

@@ -408,6 +408,20 @@ function agentWidget() {
       <button type="button" class="fp-agent-mic" id="fp-agent-mic" aria-label="Speak your question" title="Speak your question">Mic</button>
       <button type="submit" class="btn btn-gold fp-agent-send">Send</button>
     </form>
+    <div class="fp-agent-lead">
+      <button type="button" class="fp-agent-lead-toggle" id="fp-agent-lead-toggle">Want the 5 PM signal? Leave your contact</button>
+      <form class="fp-agent-lead-form" id="fp-agent-lead-form" hidden>
+        <input type="text" id="fp-agent-lead-input" placeholder="Email or Telegram handle (e.g. @yourname)" autocomplete="off" maxlength="120">
+        <select id="fp-agent-lead-reason" aria-label="Why are you leaving your contact?">
+          <option value="signal_5pm">I want the 5 PM signal</option>
+          <option value="unanswered">My question wasn't answered</option>
+          <option value="other">Something else</option>
+        </select>
+        <button type="submit" class="btn btn-gold fp-agent-lead-send">Leave contact</button>
+        <p class="fp-agent-lead-status" id="fp-agent-lead-status" role="status"></p>
+      </form>
+      <p class="fp-agent-lead-note">The owner will get back to you. No signal is promised — a signal's direction, entry, take profit and stop loss stay locked until it is bought for $20.</p>
+    </div>
     <p class="fp-agent-note">Answers come from the public information on this page. Tap Mic to speak your question, or Voice to hear replies read aloud. Test voice checks your sound. Trading involves risk — signals are not guaranteed.</p>
   </div>
 </div>`;
@@ -546,7 +560,7 @@ function indicatorOrderRow(o) {
   </tr>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, smtpConfigured, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, leads, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, notice, error }) {
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
@@ -583,6 +597,58 @@ function ownerPage({ signals, orders, indicatorOrders, smtpConfigured, notice, e
 ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
 ${error ? `<p class="error">${esc(error)}</p>` : ''}
 ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP settings). Buyer confirmation emails will NOT send automatically — use the manual details in Orders.</p>'}
+
+<section class="card">
+  <h2>Store health</h2>
+  ${storeHealth ? `<p class="fine">Checked ${fmtTime(storeHealth.generatedAt)} (New York). A warning here means a buyer could hit the problem before you hear about it — fix the item, then reload this page to re-check.</p>
+  <table class="tbl"><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>
+  ${storeHealth.checks.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.status === 'ok' ? '<span class="tag tag-won">OK</span>' : '<span class="tag tag-lost">Needs attention</span>'}</td><td>${esc(c.detail)}</td></tr>`).join('')}
+  </tbody></table>` : '<p class="empty">Store health check unavailable — try reloading this page.</p>'}
+</section>
+
+<section class="card">
+  <h2>Daily summary — ${esc((dailySummary || {}).dateLabel || '')}</h2>
+  <p><b>${(dailySummary ? dailySummary.newToday.length : 0)} new today</b> — ${dailySummary ? dailySummary.buysToday : 0} buys, ${dailySummary ? dailySummary.sellsToday : 0} sells · ${dailySummary ? dailySummary.openToday.length : 0} still open</p>
+  ${(() => {
+    const todayEntries = Object.entries(todayPairStats || {}).sort(([a], [b]) => a.localeCompare(b));
+    if (!todayEntries.length) return '<p class="empty">No signals finished today yet — per-pair win/loss for today will appear here once signals are marked won or lost.</p>';
+    const wonToday = todayEntries.reduce((n, [, t]) => n + t.won, 0);
+    const lostToday = todayEntries.reduce((n, [, t]) => n + t.lost, 0);
+    return `<p class="fine">Finished today, by pair (won or lost only — open signals do not count): <b>${wonToday} won / ${lostToday} lost</b>.</p>
+  <table class="tbl"><thead><tr><th>Pair</th><th>Won</th><th>Lost</th></tr></thead><tbody>
+  ${todayEntries.map(([pair, t]) => `<tr><td>${esc(pair)}</td><td>${t.won}</td><td>${t.lost}</td></tr>`).join('')}
+  </tbody></table>`;
+  })()}
+</section>
+
+<section class="card">
+  <h2>Performance by pair</h2>
+  <p class="fine">Win/loss from finished signals only (won or lost) — open signals do not count. This is the track record by pair, over time.</p>
+  ${(pairStats || []).length ? `<table class="tbl"><thead><tr><th>Pair</th><th>Won</th><th>Lost</th><th>Win rate</th><th>Finished</th><th>Today</th></tr></thead><tbody>
+  ${pairStats.map((p) => {
+    const rate = p.finished ? Math.round((p.won / p.finished) * 100) : 0;
+    const today = (todayPairStats || {})[p.pair];
+    const todayLabel = today ? `${today.won} won / ${today.lost} lost` : '—';
+    return `<tr><td>${esc(p.pair)}</td><td>${p.won}</td><td>${p.lost}</td><td>${rate}%</td><td>${p.finished}</td><td>${todayLabel}</td></tr>`;
+  }).join('')}
+  </tbody></table>` : '<p class="empty">No finished signals yet — win/loss by pair will appear here once signals are marked won or lost.</p>'}
+</section>
+
+<section class="card">
+  <h2>Leads</h2>
+  <p class="fine">Visitors who left an email address or Telegram handle through Ask Forex Pulse — because the assistant could not answer them, or because they want the 5 PM signal. Owner-only: leads are never shown anywhere public. Reply to the visitor yourself; nothing here promises a signal.</p>
+  ${(leads || []).length ? `<table class="tbl"><thead><tr><th>Contact</th><th>Type</th><th>Reason</th><th>Left</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+  ${leads.map((l) => `<tr>
+    <td>${esc(l.contact)}${l.note ? `<br><span class="fine">${esc(l.note)}</span>` : ''}</td>
+    <td>${esc(l.contact_type)}</td>
+    <td>${l.reason === 'signal_5pm' ? 'Wants the 5 PM signal' : l.reason === 'unanswered' ? 'Question not answered' : 'Other'}</td>
+    <td>${fmtTime(l.created_at)}</td>
+    <td>${l.status === 'contacted' ? 'Contacted' : 'New'}</td>
+    <td>${l.status === 'new' ? `<form method="post" action="/owner/leads/${l.id}/contacted" style="display:inline"><button class="btn btn-small">Mark contacted</button></form>` : ''}
+      <form method="post" action="/owner/leads/${l.id}/delete" style="display:inline" onsubmit="return confirm('Delete this lead?')"><button class="btn btn-small btn-danger">Delete</button></form></td>
+  </tr>`).join('')}
+  </tbody></table>` : '<p class="empty">No leads yet.</p>'}
+</section>
 
 <section class="card">
   <h2>New Buy Signal</h2>
