@@ -470,9 +470,9 @@ input, select {
 }
 .fp-agent-mouth {
   position: absolute; left: 50%; top: 48%;
-  width: 10px; height: 3px; margin-left: -5px;
+  width: 8px; height: 2px; margin-left: -4px;
   border-radius: 50%;
-  background: rgba(120, 52, 46, 0.85);
+  background: rgba(139, 94, 80, 0.5);
   opacity: 0; pointer-events: none;
 }
 .fp-agent-avatar-wrap.speaking .fp-agent-mouth {
@@ -481,7 +481,7 @@ input, select {
 }
 @keyframes fp-agent-mouth {
   from { transform: scaleY(1); }
-  to { transform: scaleY(2.4); }
+  to { transform: scaleY(1.5); }
 }
 .fp-agent-face-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
 .fp-agent-face-text strong { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
