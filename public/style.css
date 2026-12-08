@@ -435,7 +435,7 @@ input, select {
   border-radius: 12px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
   display: flex; flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
   max-height: calc(100vh - 140px);
 }
 .fp-agent-panel[hidden] { display: none; }
@@ -528,7 +528,8 @@ input, select {
 .fp-agent-lead { padding: 0 12px 10px; border-top: 1px solid var(--border); }
 .fp-agent-lead-toggle {
   background: none; border: none; color: var(--gold); font-size: 0.85rem;
-  font-weight: 700; padding: 10px 0 0; cursor: pointer; text-align: left;
+  font-weight: 700; padding: 10px 0 6px; cursor: pointer; text-align: left;
+  line-height: 1.4;
 }
 .fp-agent-lead-form { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }
 .fp-agent-lead-form[hidden] { display: none; }
