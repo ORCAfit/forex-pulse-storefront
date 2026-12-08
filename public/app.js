@@ -375,8 +375,8 @@
 
     // Spoken form of a reply: the on-screen text stays exact, but the
     // voice hears words, not code. "A D1 signal" reads aloud as "A D one"
-    // and runs together into "AD one", file names like .ex4 and folder
-    // paths like MQL4/Indicators are not words at all, and slash lists
+    // and runs together into "AD one", folder paths like
+    // MQL4/Indicators are not words at all, and slash lists
     // ("high/low/close/open") come out with "slash" between every word.
     function speakText(text) {
       // Dollar amounts must be heard as words: "$20" on its own is read
@@ -405,8 +405,6 @@
         .replace(/high\/low\/close\/open/g, 'high, low, close and open')
         .replace(/ \(\$\d+ \+ \$\d+\)/g, '')
         .replace(/\$(\d+)/g, function (m, n) { return DOLLARS[Number(n)] || (n + ' dollars'); })
-        .replace(/ \(.ex4\)/g, '')
-        .replace(/\.ex4/g, 'MT4')
         .replace(/MT4 MQL4\/Indicators/g, 'M T 4 Indicators')
         .replace(/MQL4\/Indicators/g, 'M T 4 Indicators')
         .replace(/MQL4\/Presets/g, 'M T 4 Presets')
