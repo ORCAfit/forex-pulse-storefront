@@ -378,11 +378,21 @@
     // paths like MQL4/Indicators are not words at all, and slash lists
     // ("high/low/close/open") come out with "slash" between every word.
     function speakText(text) {
+      // Dollar amounts must be heard as words: "$20" on its own is read
+      // aloud as just "twenty", with no "dollars" after it.
+      var DOLLARS = {
+        20: 'twenty dollars',
+        49: 'forty-nine dollars',
+        149: 'one hundred forty-nine dollars',
+        199: 'one hundred ninety-nine dollars',
+        299: 'two hundred ninety-nine dollars'
+      };
       return String(text || '')
         .replace(/daily D1/g, 'daily')
         .replace(/\bD1\b/g, 'daily')
         .replace(/high\/low\/close\/open/g, 'high, low, close and open')
         .replace(/ \(\$\d+ \+ \$\d+\)/g, '')
+        .replace(/\$(\d+)/g, function (m, n) { return DOLLARS[Number(n)] || (n + ' dollars'); })
         .replace(/ \(.ex4\)/g, '')
         .replace(/\.ex4/g, 'MT4')
         .replace(/MT4 MQL4\/Indicators/g, 'M T 4 Indicators')
