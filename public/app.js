@@ -396,7 +396,6 @@
         .replace(/\bM15\b/g, 'fifteen-minute')
         .replace(/\bFLR\b/g, 'F L R')
         .replace(/\bFBPI\b/g, 'F B P I')
-        .replace(/\bDEUS\b/g, 'D E U S')
         .replace(/high\/low\/close\/open/g, 'high, low, close and open')
         .replace(/ \(\$\d+ \+ \$\d+\)/g, '')
         .replace(/\$(\d+)/g, function (m, n) { return DOLLARS[Number(n)] || (n + ' dollars'); })
