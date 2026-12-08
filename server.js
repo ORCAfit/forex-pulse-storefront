@@ -288,6 +288,40 @@ app.post('/api/agent/lead', (req, res) => {
   }
 });
 
+// Public signal-alert signup: the email option in the "Get signal
+// alerts" box. The visitor picks ONE of Telegram, Discord or email;
+// this endpoint serves the email choice. Stored for the Owner view
+// only — never shown publicly — and used only to email one short alert
+// when a new signal posts. The alert never promises the signal itself.
+// A duplicate email is answered with the same success message, and a
+// previously unsubscribed email is reactivated.
+const alertHits = new Map(); // ip -> [timestamps]
+function alertThrottled(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hits = (alertHits.get(key) || []).filter((t) => now - t < 60 * 1000);
+  if (hits.length >= 10) return true;
+  hits.push(now);
+  alertHits.set(key, hits);
+  return false;
+}
+const ALERT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+app.post('/api/alerts/subscribe', (req, res) => {
+  if (alertThrottled(req.ip)) return res.status(429).json({ error: 'Too many requests — please try again shortly.' });
+  const raw = req.body && typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!ALERT_EMAIL_RE.test(raw) || raw.length > 254) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  try {
+    const { already } = db.subscribeAlert(raw);
+    countSafe('alert_subscribe');
+    res.json({ ok: true, already: !!already });
+  } catch (e) {
+    console.error('Alert subscribe failed:', e.message);
+    res.status(500).json({ error: 'Could not save that — please try again.' });
+  }
+});
+
 // --- Paid voice for the landing-page assistant (ElevenLabs) -------------
 // POST /api/voice { text } -> audio/mpeg spoken by the ElevenLabs voice
 // (Rachel by default). The key lives ONLY in the ELEVENLABS_API_KEY env
@@ -583,6 +617,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     orders: db.listOrders(),
     indicatorOrders: db.listIndicatorOrders(),
     leads: db.listLeads(),
+    alertSubscribers: db.listAlertSubscribers(),
     pairStats: db.pairWinLoss(),
     todayPairStats: todayStats,
     // Owner-only auto-built daily summary (same builder as the public
@@ -668,6 +703,21 @@ app.post('/owner/leads/:id/contacted', auth.requireOwner, (req, res) => {
 });
 app.post('/owner/leads/:id/delete', auth.requireOwner, (req, res) => {
   db.deleteLead(Number(req.params.id));
+  res.redirect('/owner');
+});
+
+// Signal alert subscribers (Owner view only): unsubscribe keeps the
+// record (a re-subscribe reactivates it), delete removes the row.
+app.post('/owner/alert-subscribers/:id/unsubscribe', auth.requireOwner, (req, res) => {
+  db.setAlertSubscriberActive(Number(req.params.id), 0);
+  res.redirect('/owner');
+});
+app.post('/owner/alert-subscribers/:id/resubscribe', auth.requireOwner, (req, res) => {
+  db.setAlertSubscriberActive(Number(req.params.id), 1);
+  res.redirect('/owner');
+});
+app.post('/owner/alert-subscribers/:id/delete', auth.requireOwner, (req, res) => {
+  db.deleteAlertSubscriber(Number(req.params.id));
   res.redirect('/owner');
 });
 

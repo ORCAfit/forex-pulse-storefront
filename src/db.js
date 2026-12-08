@@ -82,6 +82,19 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
   CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
+  -- Signal alert subscribers: visitors who asked to be emailed when a
+  -- new D1 signal posts (the email option in the public "Get signal
+  -- alerts" box). Owner-only — never shown publicly, and used only
+  -- for that one alert email per new signal. The active flag lets the
+  -- owner (or a re-subscribe) turn a row off/on without deleting the record.
+  CREATE TABLE IF NOT EXISTS alert_subscribers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    unsubscribed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_alert_subscribers_active ON alert_subscribers(active);
   -- Visitor counting (aggregate counts only — no cookies, no personal
   -- data, no IP addresses, no fingerprinting). One row per metric per
   -- day (ET), so the weekly check can read totals without any passkey.
@@ -219,6 +232,50 @@ function deleteLead(id) {
   db.prepare('DELETE FROM leads WHERE id = ?').run(id);
 }
 
+// --- Signal alert subscribers (email alerts — Owner view only) ---------
+// Email is stored lower-cased; the UNIQUE constraint makes duplicates
+// impossible. A re-subscribe after an unsubscribe reactivates the row.
+function subscribeAlert(email) {
+  const ts = nowIso();
+  const existing = db.prepare('SELECT * FROM alert_subscribers WHERE email = ?').get(email);
+  if (existing) {
+    if (existing.active) return { subscriber: existing, already: true };
+    db.prepare('UPDATE alert_subscribers SET active = 1, unsubscribed_at = NULL WHERE id = ?').run(existing.id);
+    return { subscriber: getAlertSubscriber(existing.id), already: false, reactivated: true };
+  }
+  const r = db.prepare('INSERT INTO alert_subscribers (email, active, created_at) VALUES (?,?,?)')
+    .run(email, 1, ts);
+  return { subscriber: getAlertSubscriber(r.lastInsertRowid), already: false };
+}
+
+function getAlertSubscriber(id) {
+  return db.prepare('SELECT * FROM alert_subscribers WHERE id = ?').get(id) || null;
+}
+
+function listAlertSubscribers() {
+  return db.prepare('SELECT * FROM alert_subscribers ORDER BY created_at DESC').all();
+}
+
+function listActiveAlertSubscribers() {
+  return db.prepare('SELECT * FROM alert_subscribers WHERE active = 1 ORDER BY created_at ASC').all();
+}
+
+function countActiveAlertSubscribers() {
+  const row = db.prepare('SELECT COUNT(*) AS n FROM alert_subscribers WHERE active = 1').get();
+  return row ? row.n : 0;
+}
+
+function setAlertSubscriberActive(id, active) {
+  const ts = nowIso();
+  db.prepare('UPDATE alert_subscribers SET active = ?, unsubscribed_at = ? WHERE id = ?')
+    .run(active ? 1 : 0, active ? null : ts, id);
+  return getAlertSubscriber(id);
+}
+
+function deleteAlertSubscriber(id) {
+  db.prepare('DELETE FROM alert_subscribers WHERE id = ?').run(id);
+}
+
 // --- Indicator orders (MT4 .ex4 sales; separate from signal orders) -------
 function createIndicatorOrder({ product, buyerName, buyerEmail, accessToken, amountCents }) {
   const ts = nowIso();
@@ -267,7 +324,7 @@ function listIndicatorOrders() {
 // opened), question (agent message sent), buy_click (unlock button or a
 // checkout submit), contact_intent (visitor asked to be contacted / to
 // book a call / to speak to someone), unanswered (agent had no answer).
-const VISITOR_METRICS = ['visit', 'chat_open', 'question', 'buy_click', 'contact_intent', 'unanswered', 'lead'];
+const VISITOR_METRICS = ['visit', 'chat_open', 'question', 'buy_click', 'contact_intent', 'unanswered', 'lead', 'alert_subscribe'];
 
 function todayET() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -294,6 +351,9 @@ module.exports = {
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
   markOrderPaid, setOrderEmailStatus, listOrders, countWonLost, pairWinLoss,
   createLead, getLead, listLeads, setLeadContacted, deleteLead,
+  subscribeAlert, getAlertSubscriber, listAlertSubscribers,
+  listActiveAlertSubscribers, countActiveAlertSubscribers,
+  setAlertSubscriberActive, deleteAlertSubscriber,
   createIndicatorOrder, getIndicatorOrder, getIndicatorOrderByToken,
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,

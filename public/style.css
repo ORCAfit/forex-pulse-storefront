@@ -409,6 +409,21 @@ input, select {
 .license-box h3 { color: var(--gold); margin: 0 0 8px; font-size: 1.05rem; }
 .license-box p { margin: 6px 0; font-size: 0.92rem; }
 
+/* Get signal alerts */
+.alert-options { display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }
+.alert-btn { text-align: center; }
+.alert-telegram { background: #229ed9; color: #fff; }
+.alert-telegram:hover { background: #2aa9e4; }
+.alert-discord { background: #5865f2; color: #fff; }
+.alert-discord:hover { background: #6773f3; }
+.alert-email-form { background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.alert-email-form label { display: block; font-weight: 700; margin-bottom: 8px; }
+.alert-email-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.alert-email-row input { flex: 1; min-width: 200px; margin: 0; }
+.alert-email-row .btn { flex: none; }
+.alert-status { margin: 10px 0 0; font-size: 0.9rem; color: var(--gold); font-weight: 600; }
+.alert-status:empty { display: none; }
+
 /* Footer / misc */
 .site-foot { text-align: center; margin-top: 8px; }
 .risk-note { color: var(--amber); font-weight: 700; }

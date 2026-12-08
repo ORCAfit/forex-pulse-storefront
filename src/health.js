@@ -97,7 +97,7 @@ function checkEmail(db, mail) {
   };
 }
 
-function checkNotices(notify) {
+function checkNotices(notify, db) {
   const cfg = notify.configured();
   const last = notify.lastNoticeResult();
   const detail = [];
@@ -107,8 +107,15 @@ function checkNotices(notify) {
   detail.push(cfg.discord
     ? 'Discord: webhook is set — 5 PM notices will post.'
     : 'Discord: not configured — set DISCORD_WEBHOOK_URL in Render or no notice will post there.');
+  try {
+    const subs = db.countActiveAlertSubscribers();
+    detail.push(`Email alerts: ${subs} active subscriber${subs === 1 ? '' : 's'} — each gets one short email when a signal posts.`);
+  } catch (_) { /* count is a bonus — a failure here must not hide the rest */ }
   if (last) {
     detail.push(`Last notice (${last.pair}, ${new Date(last.at).toLocaleString('en-US', { timeZone: 'America/New_York' })} New York): Telegram ${last.telegram}, Discord ${last.discord}.`);
+    if (last.email) {
+      detail.push(`Last notice email: ${last.email.status} — ${last.email.sent} sent, ${last.email.failed} failed (${last.email.total} subscriber${last.email.total === 1 ? '' : 's'}).`);
+    }
   }
   const status = cfg.telegram && cfg.discord ? 'ok' : 'warning';
   return { id: 'notices', label: '5 PM signal notices (Telegram / Discord)', status, detail: detail.join(' ') };
@@ -126,7 +133,7 @@ async function getStoreHealth({ stripe, mail, db, notify }) {
       await checkStripe(stripe),
       checkWebhook(),
       checkEmail(db, mail),
-      checkNotices(notify),
+      checkNotices(notify, db),
     ];
     const result = { generatedAt: new Date().toISOString(), checks };
     cache = { at: Date.now(), result };

@@ -392,6 +392,30 @@ function indicatorsSection(avail) {
 </section>`;
 }
 
+// --- Get signal alerts: the public signup box. Three options, and the
+// visitor picks ONE — Telegram, Discord, or email. The alert only ever
+// says a new signal has been posted; it never promises the signal
+// itself, and never shows direction, entry, take profit or stop loss.
+function alertsSection() {
+  return `<section class="card" id="signal-alerts">
+  <h2>Get signal alerts</h2>
+  <p class="dash-sub">New D1 signals post Sunday through Thursday at 5:00 PM New York time. Pick one way to hear about it — we'll only tell you a new signal has been posted, never the signal itself.</p>
+  <div class="alert-options">
+    <a class="btn alert-btn alert-telegram" href="https://t.me/forex_pulse_daily" target="_blank" rel="noopener">Telegram — join the channel</a>
+    <a class="btn alert-btn alert-discord" href="https://discord.gg/CaYUYMrNx" target="_blank" rel="noopener">Discord — join the server</a>
+    <form class="alert-email-form" id="alert-subscribe-form" novalidate>
+      <label for="alert-email">Or get the alert by email</label>
+      <div class="alert-email-row">
+        <input type="email" id="alert-email" name="email" placeholder="Your email" required autocomplete="email">
+        <button type="submit" class="btn btn-gold">Sign up for alerts</button>
+      </div>
+      <p class="alert-status" id="alert-subscribe-status" role="status"></p>
+    </form>
+  </div>
+  <p class="fine">One alert per new signal, only when a signal posts. The alert says which pair has a new signal and links back here — direction, entry, take profit and stop loss stay locked until purchase ($20 per signal).</p>
+</section>`;
+}
+
 // --- Landing-page assistant widget (public page only — never on Owner
 // pages). Plain chat box in the bottom corner; the assistant answers from
 // the public information on this page and never shows locked signal data.
@@ -501,6 +525,8 @@ ${cardsSection(prices, openByPair, newPairsToday)}
   <div id="signal-list">${signalCards}</div>
 </section>
 
+${alertsSection()}
+
 ${indicatorsSection(indicatorAvailability || {})}
 
 ${logSection(signals)}
@@ -560,7 +586,7 @@ function indicatorOrderRow(o) {
   </tr>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, notice, error }) {
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
@@ -648,6 +674,22 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
       <form method="post" action="/owner/leads/${l.id}/delete" style="display:inline" onsubmit="return confirm('Delete this lead?')"><button class="btn btn-small btn-danger">Delete</button></form></td>
   </tr>`).join('')}
   </tbody></table>` : '<p class="empty">No leads yet.</p>'}
+</section>
+
+<section class="card">
+  <h2>Signal alert subscribers (${(alertSubscribers || []).filter((s) => s.active).length} active)</h2>
+  <p class="fine">Visitors who signed up for an email alert when a new signal posts — from the "Get signal alerts" box on the storefront. Owner-only: subscriber emails are never shown anywhere public. When a signal posts, each active subscriber gets one short email saying only that a new signal was posted for that pair, with a link to the storefront. Unsubscribe keeps the record (a re-subscribe reactivates it); delete removes the row.</p>
+  ${(alertSubscribers || []).length ? `<table class="tbl"><thead><tr><th>Email</th><th>Signed up</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+  ${alertSubscribers.map((s) => `<tr>
+    <td>${esc(s.email)}</td>
+    <td>${fmtTime(s.created_at)}</td>
+    <td>${s.active ? 'Active' : 'Unsubscribed'}</td>
+    <td>${s.active
+      ? `<form method="post" action="/owner/alert-subscribers/${s.id}/unsubscribe" style="display:inline"><button class="btn btn-small">Unsubscribe</button></form>`
+      : `<form method="post" action="/owner/alert-subscribers/${s.id}/resubscribe" style="display:inline"><button class="btn btn-small">Resubscribe</button></form>`}
+      <form method="post" action="/owner/alert-subscribers/${s.id}/delete" style="display:inline" onsubmit="return confirm('Delete this subscriber?')"><button class="btn btn-small btn-danger">Delete</button></form></td>
+  </tr>`).join('')}
+  </tbody></table>` : '<p class="empty">No alert subscribers yet.</p>'}
 </section>
 
 <section class="card">

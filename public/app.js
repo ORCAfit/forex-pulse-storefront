@@ -262,6 +262,46 @@
 
   const refreshBtn = document.getElementById('refresh-btn');
   if (refreshBtn) refreshBtn.addEventListener('click', refreshPrices);
+
+  // Signal alert signup: the email option in the "Get signal alerts"
+  // box. One alert per new signal — the email only ever says a new
+  // signal was posted, never the signal itself.
+  document.addEventListener('submit', async function (e) {
+    const form = e.target.closest('.alert-email-form');
+    if (!form) return;
+    e.preventDefault();
+    const input = form.querySelector('input[name="email"]');
+    const email = input.value.trim();
+    const status = document.getElementById('alert-subscribe-status');
+    const btn = form.querySelector('button[type="submit"]');
+    const label = btn.textContent;
+    if (!email || email.indexOf('@') < 0 || email.indexOf('.') < 0) {
+      status.textContent = 'Please enter a valid email address.';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Signing up…';
+    try {
+      const res = await fetch('/api/alerts/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        status.textContent = data.already
+          ? "You're already signed up — we'll email you when a new signal posts."
+          : "You're signed up — we'll email you when a new signal posts.";
+        input.value = '';
+      } else {
+        status.textContent = data.error || 'Could not sign you up. Please try again.';
+      }
+    } catch (err) {
+      status.textContent = 'Could not sign you up. Please try again.';
+    }
+    btn.disabled = false;
+    btn.textContent = label;
+  });
   setInterval(refreshPrices, 30 * 60 * 1000); // auto-refresh every 30 minutes
 
   // Landing-page assistant widget (public page only). Answers come from

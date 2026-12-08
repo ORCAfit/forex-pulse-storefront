@@ -1,12 +1,22 @@
 'use strict';
 /**
- * Direction-free 5 PM signal notices to Telegram + Discord.
+ * Direction-free 5 PM signal notices to Telegram + Discord + email.
  *
  * When the owner posts a new signal, a short notice goes out saying a
  * new D1 signal is available for that pair — NEVER the direction, entry,
  * take profit or stop loss, and never a BUY/SELL hint. The notice only
  * points at the storefront, where the signal stays locked until the
  * $20 payment.
+ *
+ * Channels:
+ *   Telegram — bot token + channel from Render env vars (see below).
+ *   Discord  — webhook URL from the Render env vars (see below).
+ *   Email    — every active row in the alert_subscribers table (see
+ *              src/db.js), sent through the same SMTP setup as the
+ *              buyer emails (see src/mail.js). If SMTP is not
+ *              configured the email notice is skipped with a log line —
+ *              it can never break posting the signal or the other two
+ *              channels.
  *
  * Credentials are NEVER in code. They come from Render env vars, set by
  * hand in the Render dashboard:
@@ -25,6 +35,8 @@
  * the Owner view's Store health section (see src/health.js).
  */
 const BASE_URL = (process.env.BASE_URL || 'https://4xpulse.com').replace(/\/$/, '');
+const db = require('./db');
+const mail = require('./mail');
 
 function configured() {
   return {
@@ -64,7 +76,7 @@ async function postJson(url, body, timeoutMs = 10000) {
   }
 }
 
-let lastNotice = null; // { at, telegram, discord } — latest attempt, for the Owner view
+let lastNotice = null; // { at, pair, telegram, discord, email } — latest attempt, for the Owner view
 
 async function postToTelegram(text) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -95,21 +107,59 @@ async function postToDiscord(text) {
   }
 }
 
+// Email alerts to signal-alert subscribers (src/db.js). Direction-free
+// by construction — sendSignalAlertEmail only ever sees the pair and
+// the posting time. Returns { status, sent, failed, total } where
+// status is 'sent' | 'failed' | 'not_configured' | 'none' (no active
+// subscribers). A missing SMTP setup logs the skip and never throws,
+// so it can never break the signal post or the Telegram/Discord notice.
+async function postToEmailSubscribers(signal) {
+  let subscribers = [];
+  try {
+    subscribers = db.listActiveAlertSubscribers();
+  } catch (e) {
+    console.error('Signal alert email: could not list subscribers:', e.message);
+    return { status: 'failed', sent: 0, failed: 0, total: 0 };
+  }
+  if (!subscribers.length) return { status: 'none', sent: 0, failed: 0, total: 0 };
+  if (!mail.smtpConfigured()) {
+    console.log(`Signal alert email skipped: SMTP not configured — ${subscribers.length} subscriber(s) will not be emailed for ${signal.pair}.`);
+    return { status: 'not_configured', sent: 0, failed: 0, total: subscribers.length };
+  }
+  let sent = 0;
+  let failed = 0;
+  for (const sub of subscribers) {
+    const r = await mail.sendSignalAlertEmail({ toEmail: sub.email, signal });
+    if (r.sent) sent += 1;
+    else {
+      failed += 1;
+      console.error(`Signal alert email to ${sub.email} failed:`, r.error || r.reason);
+    }
+  }
+  console.log(`Signal alert email for ${signal.pair}: ${sent} sent, ${failed} failed, ${subscribers.length} subscriber(s).`);
+  return { status: failed > 0 && sent === 0 ? 'failed' : 'sent', sent, failed, total: subscribers.length };
+}
+
 /**
  * Post the direction-free notice for one newly posted signal.
- * Returns { telegram, discord } with per-channel status:
- * 'sent' | 'failed' | 'not_configured'. Never throws.
+ * Returns { telegram, discord, email } with per-channel status:
+ * telegram/discord are 'sent' | 'failed' | 'not_configured'; email is
+ * { status, sent, failed, total }. Never throws.
  */
 async function postSignalNotice(signal) {
   const text = noticeText(signal);
-  const [telegram, discord] = await Promise.all([postToTelegram(text), postToDiscord(text)]);
-  lastNotice = { at: new Date().toISOString(), pair: signal.pair, telegram, discord };
-  if (telegram === 'failed' || discord === 'failed') {
-    console.error(`Signal notice for ${signal.pair}: Telegram ${telegram}, Discord ${discord}`);
+  const [telegram, discord, email] = await Promise.all([
+    postToTelegram(text),
+    postToDiscord(text),
+    postToEmailSubscribers(signal),
+  ]);
+  lastNotice = { at: new Date().toISOString(), pair: signal.pair, telegram, discord, email };
+  if (telegram === 'failed' || discord === 'failed' || email.status === 'failed') {
+    console.error(`Signal notice for ${signal.pair}: Telegram ${telegram}, Discord ${discord}, email ${email.status} (${email.sent}/${email.total} sent).`);
   } else {
-    console.log(`Signal notice for ${signal.pair}: Telegram ${telegram}, Discord ${discord}`);
+    console.log(`Signal notice for ${signal.pair}: Telegram ${telegram}, Discord ${discord}, email ${email.status} (${email.sent}/${email.total} sent).`);
   }
-  return { telegram, discord };
+  return { telegram, discord, email };
 }
 
 function lastNoticeResult() {
