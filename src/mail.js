@@ -75,7 +75,7 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
       <p>Download it any time here: <a href="${downloadUrl}">${downloadUrl}</a></p>
       <p><b>Install it in MetaTrader 4:</b></p>
       <ol>
-        <li>Unzip the package, then copy the <b>.ex4</b> file into your MT4 <b>MQL4/Indicators</b> folder.</li>
+        <li>Unzip the package, then copy the indicator file into your MT4 <b>MQL4/Indicators</b> folder.</li>
         <li>Copy the preset files (<b>.set</b>) into your MT4 <b>MQL4/Presets</b> folder. In MT4, attach the indicator to a chart, click <b>Load</b> in the inputs window and pick a preset (Standard is a good start).</li>
       </ol>
       <p>Full steps are in the <b>Installation_Guide.md</b> inside the package. After copying the files, restart MT4 or refresh the Navigator.</p>

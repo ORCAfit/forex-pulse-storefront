@@ -40,7 +40,7 @@ const PRODUCTS = {
     // Human-readable package contents, shown on the download page and
     // in the buyer email.
     contents: [
-      'Forex_Level_Radar_Pro_V.ex4 — the compiled indicator',
+      'Forex_Level_Radar_Pro — the compiled MT4 indicator',
       '8 documents, including the Installation Guide and User Manual',
       '3 presets: Standard, Conservative, Aggressive (.set files)',
       'Sample_Scoreboard.csv + Sample_Scoreboard.README.md',
@@ -55,7 +55,7 @@ const PRODUCTS = {
     file: 'FBPI_Main_SingleFile.zip',
     ex4File: 'FBPI_Main_SingleFile_V.ex4',
     contents: [
-      'FBPI_Main_SingleFile_V.ex4 — the compiled indicator (single-file build)',
+      'FBPI_Main_SingleFile — the compiled MT4 indicator (single-file build)',
       '11 documents, including the Installation Guide and User Manual',
       '3 presets: Standard, Conservative, Aggressive (.set files)',
       'Sample_Scoreboard.csv + Sample_Historical_Statistics.csv',

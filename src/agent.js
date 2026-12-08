@@ -88,12 +88,12 @@ const TOPICS = [
   {
     id: 'flr',
     keys: ['flr', 'level radar', 'forex level radar'],
-    reply: 'Forex Level Radar Pro (FLR) is a one-time $149 MT4 analytical indicator that puts the key levels that matter on one dashboard, with session context, touch probabilities, and a scoreboard. It never places a trade. You get the compiled MT4 file (.ex4), 3 presets, documents and sample data.',
+    reply: 'Forex Level Radar Pro (FLR) is a one-time $149 MT4 analytical indicator that puts the key levels that matter on one dashboard, with session context, touch probabilities, and a scoreboard. It never places a trade. You get the compiled MT4 file, 3 presets, documents and sample data.',
   },
   {
     id: 'fbpi',
     keys: ['fbpi', 'bigger picture'],
-    reply: 'Forex Bigger Picture Intelligence System (FBPI) is an MT4 indicator, $199 one-time. It is a 23-layer top-down framework that answers whether the bigger picture is worth trading at all, and in which direction it points — FBPI for direction, FLR for the level. It is analytical only and never places a trade. You get the compiled MT4 file (.ex4), 3 presets, documents and sample data.',
+    reply: 'Forex Bigger Picture Intelligence System (FBPI) is an MT4 indicator, $199 one-time. It is a 23-layer top-down framework that answers whether the bigger picture is worth trading at all, and in which direction it points — FBPI for direction, FLR for the level. It is analytical only and never places a trade. You get the compiled MT4 file, 3 presets, documents and sample data.',
   },
   {
     id: 'bundle',
@@ -103,7 +103,7 @@ const TOPICS = [
   {
     id: 'indicators-general',
     keys: ['indicator', 'indicators', 'mt4', 'metatrader', 'what do the indicators do'],
-    reply: 'There are two MT4 indicators: Forex Level Radar Pro (FLR, $149) for key levels and touch probabilities, and Forex Bigger Picture Intelligence System (FBPI, $199) for the top-down bigger picture. The bundle with both is $299. All are one-time purchases, analytical only — they never place a trade — and they are sold as compiled MT4 files (.ex4) only.',
+    reply: 'There are two MT4 indicators: Forex Level Radar Pro (FLR, $149) for key levels and touch probabilities, and Forex Bigger Picture Intelligence System (FBPI, $199) for the top-down bigger picture. The bundle with both is $299. All are one-time purchases, analytical only — they never place a trade — and they are sold as compiled MT4 files only.',
   },
   {
     id: 'licence',
@@ -113,7 +113,7 @@ const TOPICS = [
   {
     id: 'install',
     keys: ['install', 'how to install', 'set up the indicator', 'setup mt4', 'how do i use the indicator'],
-    reply: 'The indicators need MetaTrader 4. After buying, unzip the package and copy the .ex4 file into your MT4 MQL4/Indicators folder, and the preset (.set) files into MQL4/Presets. A full Installation Guide is inside the package. Load at least 100 days of H1 history — with too little history the dashboard correctly shows INSUFFICIENT DATA.',
+    reply: 'The indicators need MetaTrader 4. After buying, unzip the package and copy the indicator file into your MT4 MQL4/Indicators folder, and the preset (.set) files into MQL4/Presets. A full Installation Guide is inside the package. Load at least 100 days of H1 history — with too little history the dashboard correctly shows INSUFFICIENT DATA.',
   },
   {
     id: 'live-prices',
