@@ -17,6 +17,9 @@
  *   invents an answer, a figure, a testimonial or a result.
  * - No external AI API and no new secrets: matching is keyword/regex
  *   scoring over the topics below.
+ * - The beginner tutorial (TUTORIAL_LESSONS) is education only: it never
+ *   gives personal trading advice, never promises profits, and never
+ *   reveals locked signal data.
  */
 
 const MAX_MESSAGE_LENGTH = 500;
@@ -47,6 +50,7 @@ const SUGGESTIONS = [
   'What is FLR?',
   'What is FBPI?',
   'What is the bundle?',
+  'Start the beginner tutorial',
 ];
 
 const TOPICS = [
@@ -141,6 +145,103 @@ const TOPICS = [
     reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 5 PM New York time, and two original MT4 indicators (FLR $149, FBPI $199, bundle $299). I\'m the assistant on this page — ask me about the signals, the indicators, or how buying works.',
   },
 ];
+
+// --- Beginner tutorial ----------------------------------------------------
+// Spoken walkthrough for new traders, in 8 short lessons. Each lesson
+// reply is kept well under 900 characters so the paid voice endpoint
+// (1000-character limit) can speak it in full through the same voice as
+// the rest of the assistant. Lessons are numbered: the visitor types or
+// says "lesson 2" to continue. `body` is the lesson itself; `next` is the
+// pointer to the following lesson. The email version (src/mail.js) uses
+// `body` only. No lesson reveals signal direction, entry, take profit or
+// stop loss, promises profits, or gives personal trading advice —
+// education only, not financial advice.
+const TUTORIAL_LESSONS = [
+  {
+    n: 1,
+    title: 'Opening an account',
+    body: 'Start with a demo account. It is free, uses play money, and lets you learn the platform without risking a cent. Pick a regulated broker and open the demo account first. When you are ready for a live account, the broker will ask for ID and proof of address, then you fund it by card or bank transfer. Only ever trade money you can afford to lose.',
+    next: 'Next: lesson 2, setting up MetaTrader 4. Type "lesson 2" to continue.',
+  },
+  {
+    n: 2,
+    title: 'Setting up MetaTrader 4',
+    body: 'Download MetaTrader 4 from your broker and install it. Log in with the account number, password and server your broker gave you. The Market Watch panel lists the pairs, the Navigator panel holds your accounts and indicators, and the big window in the middle is the chart. Drag a pair from Market Watch onto the chart to watch its price move.',
+    next: 'Next: lesson 3, opening a trade. Type "lesson 3" to continue.',
+  },
+  {
+    n: 3,
+    title: 'Opening a trade',
+    body: 'Click New Order, or press F9, and pick the pair. Choose Buy if you think the price will rise, or Sell if you think it will fall. The order runs at the current market price. Set your trade size in the Volume box, and set a stop loss and a take profit before you confirm. Your open trade shows in the Terminal window at the bottom.',
+    next: 'Next: lesson 4, closing a trade. Type "lesson 4" to continue.',
+  },
+  {
+    n: 4,
+    title: 'Closing a trade',
+    body: 'Open the Terminal window at the bottom and find your trade in the Trade tab. Right-click it and choose Close Order, then confirm — the trade closes at the current price and the profit or loss is added to your balance. A trade can also close on its own when the price hits your take profit or your stop loss. Never leave a trade open without a stop loss.',
+    next: 'Next: lesson 5, what is a pip. Type "lesson 5" to continue.',
+  },
+  {
+    n: 5,
+    title: 'What is a pip',
+    body: 'A pip is the smallest standard price move. On most pairs it is 0.0001 — so if EUR/USD moves from 1.0850 to 1.0851, that is one pip. On yen pairs a pip is 0.01. Pips measure how far the price moved. They are not money by themselves — what a pip is worth in dollars depends on your trade size, which is lesson 6.',
+    next: 'Next: lesson 6, what is a lot. Type "lesson 6" to continue.',
+  },
+  {
+    n: 6,
+    title: 'What is a lot',
+    body: 'A lot is your trade size. A standard lot is 100,000 units of the base currency, a mini lot is 10,000, and a micro lot is 1,000. On EUR/USD, one pip on a standard lot is worth about 10 dollars, on a mini lot about 1 dollar, and on a micro lot about 10 cents. Start with micro lots while you are learning.',
+    next: 'Next: lesson 7, balance, equity, margin and free margin. Type "lesson 7" to continue.',
+  },
+  {
+    n: 7,
+    title: 'Balance, equity, margin and free margin',
+    body: 'Balance is the money in your account. Equity is your balance plus the profit or loss of your open trades. Margin is the money your broker holds aside while a trade is open. Free margin is what is left over to open new trades. If your free margin runs out, you cannot open another trade until you close one.',
+    next: 'Next: lesson 8, risk first. Type "lesson 8" to continue.',
+  },
+  {
+    n: 8,
+    title: 'Risk first',
+    body: 'Learn on a demo account first. Risk only a small part of your account on any one trade, and always use a stop loss. Never trade money you need for bills or rent. No signal, indicator or system can guarantee a profit, and past results never promise future ones. This tutorial is education only — it is not financial advice.',
+    next: 'That is the whole tutorial — all 8 lessons. The Forex Signals section on this page shows today\'s D1 signals at $20 each, and the MT4 Indicators section has FLR and FBPI if you want tools for your charts.',
+  },
+];
+
+function tutorialReply(lesson) {
+  return `Lesson ${lesson.n} — ${lesson.title}. ${lesson.body} ${lesson.next}`;
+}
+
+// Keys per lesson. Phrases, not bare words, so ordinary chat ("thanks a
+// lot", "is EURUSD a buy") does not trip a lesson: "how to buy" and
+// "how to sell" are safe because the locked-signal probe needs a signal
+// or pair word as well, and these keys carry none.
+const TUTORIAL_KEYS = {
+  1: ['lesson 1', 'lesson one'],
+  2: ['lesson 2', 'lesson two', 'how to install mt4', 'install mt4', 'set up mt4', 'log into mt4', 'how to use mt4', 'how do i use mt4', 'mt4 login', 'setting up mt4'],
+  3: ['lesson 3', 'lesson three', 'how to open a trade', 'open a trade', 'place a trade', 'place an order', 'new order', 'how to buy', 'how to sell', 'market order'],
+  4: ['lesson 4', 'lesson four', 'how to close a trade', 'close a trade', 'close an order', 'closing a trade', 'close my trade'],
+  5: ['lesson 5', 'lesson five', 'what is a pip', 'what are pips', 'pips', 'pip'],
+  6: ['lesson 6', 'lesson six', 'what is a lot', 'what are lots', 'lot size', 'lot sizes'],
+  7: ['lesson 7', 'lesson seven', 'account balance', 'balance', 'equity', 'margin', 'free margin', 'what is margin', 'what is equity'],
+  8: ['lesson 8', 'lesson eight', 'risk management', 'trading risk', 'how much should i risk'],
+};
+
+const TUTORIAL_TOPICS = TUTORIAL_LESSONS.map((lesson) => ({
+  id: `tutorial-lesson-${lesson.n}`,
+  keys: TUTORIAL_KEYS[lesson.n],
+  reply: tutorialReply(lesson),
+}));
+TUTORIAL_TOPICS.push({
+  id: 'tutorial-start',
+  keys: ['tutorial', 'beginner tutorial', 'forex tutorial', 'start tutorial', 'start the beginner tutorial', 'learn forex', 'learn to trade', 'forex for beginners', 'new to forex', 'new to trading', 'how do i start trading', 'how to start trading', 'trading tutorial'],
+  reply: tutorialReply(TUTORIAL_LESSONS[0]),
+});
+TUTORIAL_TOPICS.push({
+  id: 'tutorial-email',
+  keys: ['email me the tutorial', 'send me the tutorial', 'email the tutorial', 'get the tutorial by email'],
+  reply: 'Leave your email in the "Get the tutorial by email" box on this page — or type your email address here — and our team will send you the full beginner tutorial. Your email is only used to send the tutorial; it is never shared.',
+});
+TOPICS.push(...TUTORIAL_TOPICS);
 
 function normalize(text) {
   return String(text || '')
@@ -269,4 +370,4 @@ function answer(message, ip) {
   return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true, leadContact: null };
 }
 
-module.exports = { answer, SUGGESTIONS, MAX_MESSAGE_LENGTH };
+module.exports = { answer, SUGGESTIONS, MAX_MESSAGE_LENGTH, TUTORIAL_LESSONS };

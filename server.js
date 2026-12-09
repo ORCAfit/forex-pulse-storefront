@@ -288,6 +288,42 @@ app.post('/api/agent/lead', (req, res) => {
   }
 });
 
+// Beginner tutorial by email: the visitor leaves an email address in
+// the tutorial section and gets the full 8-lesson tutorial emailed to
+// them. Reuses the existing lead capture — the email is saved as a lead
+// (Owner Leads, reason "other", note says tutorial) at the same time,
+// so the owner can follow up. If SMTP is not configured the email is
+// not sent yet, but the lead IS saved and the reply says so honestly;
+// the owner sends it manually from Leads. Never fails the request
+// because email is not configured.
+const tutorialHits = new Map(); // ip -> [timestamps]
+function tutorialThrottled(ip) {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hits = (tutorialHits.get(key) || []).filter((t) => now - t < 60 * 1000);
+  if (hits.length >= 10) return true;
+  hits.push(now);
+  tutorialHits.set(key, hits);
+  return false;
+}
+const TUTORIAL_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+app.post('/api/tutorial/email', async (req, res) => {
+  if (tutorialThrottled(req.ip)) return res.status(429).json({ error: 'Too many requests — please try again shortly.' });
+  const raw = req.body && typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!TUTORIAL_EMAIL_RE.test(raw) || raw.length > 254) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  try {
+    db.createLead({ contact: raw, contactType: 'email', reason: 'other', note: 'Beginner tutorial — asked for the tutorial by email.' });
+    countSafe('lead');
+  } catch (e) {
+    console.error('Tutorial lead save failed:', e.message);
+    return res.status(500).json({ error: 'Could not save that — please try again.' });
+  }
+  const result = await mail.sendTutorialEmail({ toEmail: raw });
+  res.json({ ok: true, emailed: !!result.sent });
+});
+
 // Public signal-alert signup: the email option in the "Get signal
 // alerts" box. The visitor picks ONE of Telegram, Discord or email;
 // this endpoint serves the email choice. Stored for the Owner view

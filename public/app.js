@@ -304,6 +304,61 @@
   });
   setInterval(refreshPrices, 30 * 60 * 1000); // auto-refresh every 30 minutes
 
+  // Beginner tutorial: the "Start the spoken tutorial" button opens the
+  // assistant and asks it to begin lesson 1, spoken aloud like any
+  // reply. The "Email me the tutorial" form saves the visitor's email
+  // as a lead and emails the full tutorial when email is configured;
+  // otherwise the lead is saved and our team sends it.
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('#tutorial-start-btn');
+    if (!btn) return;
+    var panel = document.getElementById('fp-agent-panel');
+    var toggle = document.getElementById('fp-agent-toggle');
+    var form = document.getElementById('fp-agent-form');
+    var input = document.getElementById('fp-agent-input');
+    if (!panel || !form || !input) return;
+    if (panel.hidden && toggle) toggle.click();
+    input.value = 'Start the beginner tutorial';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+
+  document.addEventListener('submit', async function (e) {
+    const form = e.target.closest('.tutorial-email-form');
+    if (!form) return;
+    e.preventDefault();
+    const input = form.querySelector('input[name="email"]');
+    const email = input.value.trim();
+    const status = document.getElementById('tutorial-email-status');
+    const btn = form.querySelector('button[type="submit"]');
+    const label = btn.textContent;
+    if (!email || email.indexOf('@') < 0 || email.indexOf('.') < 0) {
+      status.textContent = 'Please enter a valid email address.';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    try {
+      const res = await fetch('/api/tutorial/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        status.textContent = data.emailed
+          ? 'The tutorial is on its way to your inbox — check your email.'
+          : 'Thanks — we saved your email and our team will send you the tutorial shortly.';
+        input.value = '';
+      } else {
+        status.textContent = data.error || 'Could not save that — please try again.';
+      }
+    } catch (err) {
+      status.textContent = 'Could not save that — please try again.';
+    }
+    btn.disabled = false;
+    btn.textContent = label;
+  });
+
   // Landing-page assistant widget (public page only). Answers come from
   // POST /api/agent/chat, which serves public information only.
   (function () {
@@ -324,6 +379,7 @@
       'What is FLR?',
       'What is FBPI?',
       'What is the bundle?',
+      'Start the beginner tutorial',
     ];
     var greeted = false;
     var greetingSpoken = false;

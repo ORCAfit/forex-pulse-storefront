@@ -392,6 +392,40 @@ function indicatorsSection(avail) {
 </section>`;
 }
 
+// --- Beginner tutorial: free spoken walkthrough for new traders. The
+// visitor taps "Start the spoken tutorial" and the Forex Pulse
+// assistant talks them through the 8 lessons by voice (same ElevenLabs
+// voice as the chat). They can also have the full tutorial emailed to
+// them — that form saves their email as a lead (Owner Leads) and sends
+// the tutorial when email is configured; if email is not configured the
+// lead is still saved for the owner to send manually.
+function tutorialSection() {
+  return `<section class="card" id="tutorial">
+  <h2>Learn Forex — Free Beginner Tutorial</h2>
+  <p class="dash-sub">New to trading? A free spoken walkthrough from the Forex Pulse assistant — 8 short lessons, no jargon, no sign-up needed to listen.</p>
+  <ol class="ind-list">
+    <li>Lesson 1 — Opening an account: demo first, then live</li>
+    <li>Lesson 2 — Setting up MetaTrader 4</li>
+    <li>Lesson 3 — Opening a trade</li>
+    <li>Lesson 4 — Closing a trade</li>
+    <li>Lesson 5 — What is a pip?</li>
+    <li>Lesson 6 — What is a lot?</li>
+    <li>Lesson 7 — Balance, equity, margin and free margin</li>
+    <li>Lesson 8 — Risk first</li>
+  </ol>
+  <p><button type="button" class="btn btn-gold" id="tutorial-start-btn">Start the spoken tutorial</button></p>
+  <form class="tutorial-email-form" id="tutorial-email-form" novalidate>
+    <label for="tutorial-email">Or get the full tutorial by email</label>
+    <div class="alert-email-row">
+      <input type="email" id="tutorial-email" name="email" placeholder="Your email" required autocomplete="email">
+      <button type="submit" class="btn btn-gold">Email me the tutorial</button>
+    </div>
+    <p class="alert-status" id="tutorial-email-status" role="status"></p>
+  </form>
+  <p class="fine">Free. Your email is only used to send you the tutorial — it is never shared. Educational only, not financial advice. Trading involves risk.</p>
+</section>`;
+}
+
 // --- Get signal alerts: the public signup box. Three options, and the
 // visitor picks ONE — Telegram, Discord, or email. The alert only ever
 // says a new signal has been posted; it never promises the signal
@@ -489,6 +523,7 @@ function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToda
   <p class="dash-label">Signal Dashboard</p>
   <h1 class="dash-title">Real-time forex signals across all major pairs</h1>
   <p class="dash-sub">Live prices &amp; daily D1 signals — $20 per signal</p>
+  <p class="fine"><a href="#tutorial">New to forex? Start the free beginner tutorial →</a></p>
   <div class="view-toggle">
     <button class="view-btn active" data-view="matrix">Matrix</button>
     <button class="view-btn" data-view="cards">Cards</button>
@@ -526,6 +561,8 @@ ${cardsSection(prices, openByPair, newPairsToday)}
 </section>
 
 ${alertsSection()}
+
+${tutorialSection()}
 
 ${indicatorsSection(indicatorAvailability || {})}
 
