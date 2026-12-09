@@ -246,7 +246,11 @@ app.post('/api/agent/chat', (req, res) => {
   countSafe('question');
   if (out.unanswered) countSafe('unanswered');
   if (out.contactIntent) countSafe('contact_intent');
-  res.json({ reply: out.reply, suggestions: agent.SUGGESTIONS });
+  // scrollTo (e.g. the tutorial "read the written steps" reply) tells
+  // the frontend to scroll the page to a section and open it.
+  const chatOut = { reply: out.reply, suggestions: agent.SUGGESTIONS };
+  if (out.scrollTo) chatOut.scrollTo = out.scrollTo;
+  res.json(chatOut);
 });
 
 // Lead capture form (in the assistant panel): a visitor leaves an email

@@ -51,6 +51,8 @@ const SUGGESTIONS = [
   'What is FBPI?',
   'What is the bundle?',
   'Start the beginner tutorial',
+  'Listen to the spoken tutorial',
+  'Read the written steps',
 ];
 
 const TOPICS = [
@@ -153,7 +155,11 @@ const TOPICS = [
 // the rest of the assistant. Lessons are numbered: the visitor types or
 // says "lesson 2" to continue. `body` is the lesson itself; `next` is the
 // pointer to the following lesson. The email version (src/mail.js) uses
-// `body` only. No lesson reveals signal direction, entry, take profit or
+// `body` only. Visitors pick spoken or written: "Start the beginner
+// tutorial" offers the choice, the listen topic starts lesson 1 by voice,
+// and the read topic opens the written lessons printed in the Learn Forex
+// section on the page (its `scrollTo` tells the frontend to scroll there).
+// No lesson reveals signal direction, entry, take profit or
 // stop loss, promises profits, or gives personal trading advice —
 // education only, not financial advice.
 const TUTORIAL_LESSONS = [
@@ -234,7 +240,23 @@ const TUTORIAL_TOPICS = TUTORIAL_LESSONS.map((lesson) => ({
 TUTORIAL_TOPICS.push({
   id: 'tutorial-start',
   keys: ['tutorial', 'beginner tutorial', 'forex tutorial', 'start tutorial', 'start the beginner tutorial', 'learn forex', 'learn to trade', 'forex for beginners', 'new to forex', 'new to trading', 'how do i start trading', 'how to start trading', 'trading tutorial'],
+  // The choice: spoken walkthrough or written steps. Spoken stays the
+  // main one — the visitor picks by tapping a suggestion below.
+  reply: 'Here\'s the free beginner tutorial — 8 short lessons. Pick how you want it: tap "Listen to the spoken tutorial" and I\'ll talk you through it lesson by lesson, or tap "Read the written steps" and I\'ll open the written lessons on this page for you to read at your own pace. You can also type your email address here and our team will send you the full tutorial by email.',
+});
+TUTORIAL_TOPICS.push({
+  id: 'tutorial-listen',
+  keys: ['listen to the spoken tutorial', 'spoken walkthrough', 'spoken tutorial', 'start the spoken tutorial', 'hear the tutorial', 'talk me through it'],
   reply: tutorialReply(TUTORIAL_LESSONS[0]),
+});
+TUTORIAL_TOPICS.push({
+  id: 'tutorial-read',
+  keys: ['read the written steps', 'written steps', 'read the tutorial', 'written tutorial', 'show me the written steps'],
+  // The written lessons live in the Learn Forex section on the page.
+  // scrollTo tells the frontend to scroll there and open them; the
+  // server passes it through in the chat response (see server.js).
+  reply: 'Here are the written steps — I\'ve opened all 8 lessons in the Learn Forex section on this page, so you can read them at your own pace. The email form is right there too if you want the full tutorial sent to you.',
+  scrollTo: '#tutorial',
 });
 TUTORIAL_TOPICS.push({
   id: 'tutorial-email',
@@ -366,7 +388,7 @@ function answer(message, ip) {
     return { status: 200, reply: LEAD_ASK_REPLY, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null };
   }
   const topic = matchTopic(msg);
-  if (topic) return { status: 200, reply: topic.reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null };
+  if (topic) return { status: 200, reply: topic.reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null, scrollTo: topic.scrollTo || null };
   return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true, leadContact: null };
 }
 

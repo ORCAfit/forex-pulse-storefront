@@ -304,13 +304,27 @@
   });
   setInterval(refreshPrices, 30 * 60 * 1000); // auto-refresh every 30 minutes
 
-  // Beginner tutorial: the "Start the spoken tutorial" button opens the
-  // assistant and asks it to begin lesson 1, spoken aloud like any
-  // reply. The "Email me the tutorial" form saves the visitor's email
-  // as a lead and emails the full tutorial when email is configured;
-  // otherwise the lead is saved and our team sends it.
+  // Beginner tutorial: the "Forex Tutorial" button on the page opens the
+  // assistant and offers the choice (spoken walkthrough or written
+  // steps). The "Start the spoken tutorial" button starts lesson 1 by
+  // voice. The "Read the written steps" button opens the written lessons
+  // printed in the tutorial section. The "Email me the tutorial" form
+  // saves the visitor's email as a lead and emails the full tutorial
+  // when email is configured; otherwise the lead is saved and our team
+  // sends it.
   document.addEventListener('click', function (e) {
-    var btn = e.target.closest('#tutorial-start-btn');
+    var readBtn = e.target.closest('#tutorial-read-btn');
+    if (readBtn) {
+      var det = document.getElementById('tutorial-written');
+      if (det) {
+        det.open = true;
+        det.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
+    var openBtn = e.target.closest('#tutorial-open-btn');
+    var startBtn = e.target.closest('#tutorial-start-btn');
+    var btn = openBtn || startBtn;
     if (!btn) return;
     var panel = document.getElementById('fp-agent-panel');
     var toggle = document.getElementById('fp-agent-toggle');
@@ -318,7 +332,7 @@
     var input = document.getElementById('fp-agent-input');
     if (!panel || !form || !input) return;
     if (panel.hidden && toggle) toggle.click();
-    input.value = 'Start the beginner tutorial';
+    input.value = openBtn ? 'Start the beginner tutorial' : 'Listen to the spoken tutorial';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
   });
 
@@ -380,6 +394,8 @@
       'What is FBPI?',
       'What is the bundle?',
       'Start the beginner tutorial',
+      'Listen to the spoken tutorial',
+      'Read the written steps',
     ];
     var greeted = false;
     var greetingSpoken = false;
@@ -769,6 +785,15 @@
         typing.remove();
         if (data.reply) {
           addMsg(data.reply, 'agent');
+          // The assistant can ask the page to show something — the
+          // tutorial "read the written steps" reply scrolls to the Learn
+          // Forex section and opens the written lessons there.
+          if (data.scrollTo) {
+            var scrollTarget = document.querySelector(data.scrollTo);
+            if (scrollTarget) scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            var written = document.getElementById('tutorial-written');
+            if (written) written.open = true;
+          }
           speak(data.reply);
         } else {
           var errMsg = data.error || 'Sorry — I couldn\'t answer that. Please try again.';

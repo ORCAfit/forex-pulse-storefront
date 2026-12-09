@@ -18,6 +18,7 @@
  */
 const { PAIRS, pipsFor } = require('./prices');
 const indicators = require('./indicators');
+const agent = require('./agent');
 
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -392,28 +393,35 @@ function indicatorsSection(avail) {
 </section>`;
 }
 
-// --- Beginner tutorial: free spoken walkthrough for new traders. The
-// visitor taps "Start the spoken tutorial" and the Forex Pulse
-// assistant talks them through the 8 lessons by voice (same ElevenLabs
-// voice as the chat). They can also have the full tutorial emailed to
-// them — that form saves their email as a lead (Owner Leads) and sends
-// the tutorial when email is configured; if email is not configured the
-// lead is still saved for the owner to send manually.
+// --- Beginner tutorial: free spoken walkthrough for new traders, with
+// the same lessons in print. The visitor picks: the assistant talks
+// them through the 8 lessons by voice (spoken is the main one), or they
+// read the written steps at their own pace. Both options live side by
+// side in this section, with the email form right there either way.
+// The written lessons are rendered from the same TUTORIAL_LESSONS in
+// src/agent.js that the assistant speaks and the email sends — one
+// source, so the three versions can never drift apart.
 function tutorialSection() {
+  const written = agent.TUTORIAL_LESSONS.map((l) => `<h3>Lesson ${l.n} — ${l.title}</h3><p>${l.body}</p>`).join('');
   return `<section class="card" id="tutorial">
   <h2>Learn Forex — Free Beginner Tutorial</h2>
-  <p class="dash-sub">New to trading? A free spoken walkthrough from the Forex Pulse assistant — 8 short lessons, no jargon, no sign-up needed to listen.</p>
-  <ol class="ind-list">
-    <li>Lesson 1 — Opening an account: demo first, then live</li>
-    <li>Lesson 2 — Setting up MetaTrader 4</li>
-    <li>Lesson 3 — Opening a trade</li>
-    <li>Lesson 4 — Closing a trade</li>
-    <li>Lesson 5 — What is a pip?</li>
-    <li>Lesson 6 — What is a lot?</li>
-    <li>Lesson 7 — Balance, equity, margin and free margin</li>
-    <li>Lesson 8 — Risk first</li>
-  </ol>
-  <p><button type="button" class="btn btn-gold" id="tutorial-start-btn">Start the spoken tutorial</button></p>
+  <p class="dash-sub">New to trading? Pick how you want it — listen or read. Both are free, and you can have the tutorial emailed either way.</p>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0">
+    <div style="flex:1;min-width:230px;border:1px solid var(--gold);border-radius:10px;padding:14px">
+      <h3 style="color:var(--gold);margin:0 0 6px">Spoken walkthrough</h3>
+      <p>The Forex Pulse assistant talks you through the 8 lessons by voice, one at a time.</p>
+      <p><button type="button" class="btn btn-gold" id="tutorial-start-btn">Start the spoken tutorial</button></p>
+    </div>
+    <div style="flex:1;min-width:230px;border:1px solid var(--gold-dim);border-radius:10px;padding:14px">
+      <h3 style="color:var(--gold);margin:0 0 6px">Written steps</h3>
+      <p>The same 8 lessons in print — read them at your own pace.</p>
+      <p><button type="button" class="btn" id="tutorial-read-btn">Read the written steps</button></p>
+    </div>
+  </div>
+  <details id="tutorial-written">
+    <summary>Read the written steps — all 8 lessons</summary>
+    ${written}
+  </details>
   <form class="tutorial-email-form" id="tutorial-email-form" novalidate>
     <label for="tutorial-email">Or get the full tutorial by email</label>
     <div class="alert-email-row">
@@ -523,7 +531,7 @@ function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToda
   <p class="dash-label">Signal Dashboard</p>
   <h1 class="dash-title">Real-time forex signals across all major pairs</h1>
   <p class="dash-sub">Live prices &amp; daily D1 signals — $20 per signal</p>
-  <p class="fine"><a href="#tutorial">New to forex? Start the free beginner tutorial →</a></p>
+  <p><button type="button" class="btn btn-gold" id="tutorial-open-btn">Forex Tutorial</button></p>
   <div class="view-toggle">
     <button class="view-btn active" data-view="matrix">Matrix</button>
     <button class="view-btn" data-view="cards">Cards</button>
