@@ -29,7 +29,24 @@ server looks for — a different name will not be found.
 
 Full layout and build commands: `PACKAGING.md` at the storefront root.
 
-## How the packages get here
+## First-purchase bonus: Forex Pulse Profit Calculator
+
+`Forex_Pulse_Profit_Calculator.xlsx` — the DEUS-format 240-day trading
+income calculator — lives here too, but it is NOT sold on its own. It is
+free with a buyer's **first-ever paid $20 signal order only** (a $49
+value). The file is served only through the token-gated
+`/calculator/:token` route: the token is the paid signal order's
+`access_token`, and the server re-checks the first-purchase rule
+(earlier paid signal orders for that buyer_email, case-insensitive)
+on every request. A repeat buyer — same email, next day or any later
+purchase — gets a 404, and the bonus link never appears for them on the
+success page, the unlock page, or in the unlock email. There is no
+public direct URL to this file.
+
+If this file is missing from this folder, first-time buyers see a "not
+available yet" message instead of a broken download — but the signal
+purchase itself still works. Keep this file in the repo alongside the
+zips so Render deploys it with the app.
 
 Demetrius compiles the `_V` .mq4 files on his laptop in MetaEditor (F7).
 The compiled .ex4 files are then zipped with the documents, presets and

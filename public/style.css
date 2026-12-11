@@ -310,6 +310,19 @@ h3.subhead { color: var(--gold); margin: 18px 0 8px; font-size: 1.05rem; }
   font-size: 0.92rem;
   color: #e2e8f0;
 }
+/* First-purchase bonus line in the intro (dash-intro), right after the
+   "$20 per signal" line: the calculator is free with the buyer's first
+   $20 signal (a $49 value). Same treatment as the D1 note so the offer
+   reads as part of the page, not an ad. */
+.bonus-note {
+  background: #1a2438;
+  border-left: 3px solid var(--gold);
+  padding: 10px 12px;
+  border-radius: 0 8px 8px 0;
+  font-size: 0.92rem;
+  color: #e2e8f0;
+  margin-top: 10px;
+}
 .signals-toolbar {
   display: flex;
   justify-content: space-between;

@@ -12,6 +12,7 @@
  */
 const express = require('express');
 const crypto = require('crypto');
+const path = require('path');
 const db = require('./src/db');
 const prices = require('./src/prices');
 const calendar = require('./src/calendar');
@@ -27,6 +28,17 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const SIGNAL_PRICE_CENTS = 2000; // $20 per signal, no sales tax collected
+
+// First-purchase bonus: the Forex Pulse Profit Calculator (.xlsx) is free
+// with a buyer's FIRST paid signal order only (a $49 value). The file
+// lives in downloads/ next to the indicator zips; it is never served
+// from a public URL — only through the token-gated /calculator/:token
+// route, which re-checks the first-purchase rule server-side on every
+// hit. The bonus link goes everywhere the signal itself is delivered —
+// the success page, the unlock page and the unlock email — so the buyer
+// gets it automatically the moment the first payment clears, with no
+// manual step for the owner and nothing the buyer has to ask for.
+const CALCULATOR_FILE = 'Forex_Pulse_Profit_Calculator.xlsx';
 
 let stripe = null;
 if (process.env.STRIPE_SECRET_KEY) {
@@ -133,8 +145,14 @@ async function sendUnlockEmailForOrder(order) {
   const signal = db.getSignal(order.signal_id);
   if (!signal) return;
   const unlockUrl = `${BASE_URL}/unlock/${order.access_token}`;
+  // First purchase only: the calculator download link goes in the email
+  // with the signal — same check as the success/unlock pages. A repeat
+  // buyer never sees it here either. (Sends once SMTP is configured,
+  // exactly like the signal unlock email itself.)
+  const calculatorUrl = db.isFirstPaidSignalOrder(order)
+    ? `${BASE_URL}/calculator/${order.access_token}` : null;
   const result = await mail.sendUnlockEmail({
-    buyerName: order.buyer_name, buyerEmail: order.buyer_email, signal, unlockUrl,
+    buyerName: order.buyer_name, buyerEmail: order.buyer_email, signal, unlockUrl, calculatorUrl,
   });
   if (result.sent) db.setOrderEmailStatus(order.id, 'sent');
   else if (result.reason === 'not_configured') db.setOrderEmailStatus(order.id, 'not_configured');
@@ -558,7 +576,7 @@ app.get('/success', async (req, res) => {
       } catch (_) {
         res.cookie('fp_unlocks', JSON.stringify([order.access_token]), { httpOnly: true, maxAge: 365 * 24 * 60 * 60 * 1000, path: '/' });
       }
-      return res.send(views.successPage({ order, signal, emailSent: order.email_status === 'sent' }));
+      return res.send(views.successPage({ order, signal, emailSent: order.email_status === 'sent', isFirstPurchase: db.isFirstPaidSignalOrder(order) }));
     }
     return res.send(views.successPage({ order: null, signal: null }));
   } catch (e) {
@@ -578,7 +596,7 @@ app.get('/unlock/:token', (req, res) => {
       res.cookie('fp_unlocks', JSON.stringify(merged), { httpOnly: true, maxAge: 365 * 24 * 60 * 60 * 1000, path: '/' });
     } catch (_) { /* ignore */ }
   }
-  res.send(views.unlockPage({ order, signal }));
+  res.send(views.unlockPage({ order, signal, isFirstPurchase: order && order.status === 'paid' ? db.isFirstPaidSignalOrder(order) : false }));
 });
 
 // --- indicator downloads (token-gated, zip packages only) -----------------
@@ -613,6 +631,28 @@ app.get('/download/:token/:product', (req, res) => {
   }
   const filename = indicators.PRODUCTS[productId].file;
   res.download(fullPath, filename, (err) => {
+    if (err && !res.headersSent) res.status(404).send('Download not available. Please try again or contact Forex Pulse.');
+  });
+});
+
+// --- first-purchase bonus download (Forex Pulse Profit Calculator) -------
+// Token-gated like the indicator downloads: the token is the paid signal
+// order's access_token, and the first-purchase rule is re-checked here
+// on every request — a repeat buyer gets a 404 even with a valid token
+// from a later order, and the file has no public direct URL. The file
+// is served only when it is present in downloads/; until it is
+// published there, a first-time buyer sees a "not available yet" message
+// instead of a broken download.
+app.get('/calculator/:token', (req, res) => {
+  const order = db.getOrderByToken(req.params.token);
+  if (!order || order.status !== 'paid' || !db.isFirstPaidSignalOrder(order)) {
+    return res.status(404).send('Download not found. The Forex Pulse Profit Calculator is free with your first $20 signal purchase — if this was your first purchase, use the download link from your success page or unlock link.');
+  }
+  const fullPath = path.join(indicators.DOWNLOADS_DIR, CALCULATOR_FILE);
+  if (!indicators.filePresent(CALCULATOR_FILE)) {
+    return res.status(404).send('This download is not available yet. Please contact Forex Pulse — your payment is recorded and the file will be sent to you.');
+  }
+  res.download(fullPath, CALCULATOR_FILE, (err) => {
     if (err && !res.headersSent) res.status(404).send('Download not available. Please try again or contact Forex Pulse.');
   });
 });

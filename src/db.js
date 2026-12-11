@@ -63,6 +63,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_signals_created ON signals(created_at);
   CREATE INDEX IF NOT EXISTS idx_orders_token ON orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(stripe_session_id);
+  CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
   -- Leads left by visitors through Ask Forex Pulse: an email address
@@ -182,6 +183,29 @@ function listOrders() {
     FROM orders o JOIN signals s ON s.id = o.signal_id
     ORDER BY o.created_at DESC
   `).all();
+}
+
+// --- First-purchase bonus (Forex Pulse Profit Calculator) -----------------
+// A signal buyer gets the calculator free ONLY with their first-ever paid
+// signal order. The check is by buyer_email across the orders table:
+// count paid signal orders for that email created BEFORE this one
+// (smaller id — ids grow in creation order). Email is compared
+// case-insensitively (a buyer who types Bob@x.com one day and bob@x.com
+// the next is the same buyer). A repeat buyer — same email, next day or
+// any later purchase — never sees the bonus again, on any delivery path
+// (success page, unlock page, unlock email, or the download route
+// itself). A later purchase never takes the bonus away from the first
+// order's own link: the first order keeps counting zero earlier orders.
+function countEarlierPaidSignalOrders(email, excludeOrderId) {
+  const row = db.prepare(
+    "SELECT COUNT(*) AS n FROM orders WHERE LOWER(buyer_email) = LOWER(?) AND status = 'paid' AND id < ?"
+  ).get(email, excludeOrderId);
+  return row ? row.n : 0;
+}
+
+function isFirstPaidSignalOrder(order) {
+  if (!order || order.status !== 'paid') return false;
+  return countEarlierPaidSignalOrders(order.buyer_email, order.id) === 0;
 }
 
 function countWonLost() {
@@ -350,6 +374,7 @@ module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
   markOrderPaid, setOrderEmailStatus, listOrders, countWonLost, pairWinLoss,
+  countEarlierPaidSignalOrders, isFirstPaidSignalOrder,
   createLead, getLead, listLeads, setLeadContacted, deleteLead,
   subscribeAlert, getAlertSubscriber, listAlertSubscribers,
   listActiveAlertSubscribers, countActiveAlertSubscribers,

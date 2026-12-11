@@ -21,9 +21,17 @@ function transporter() {
   });
 }
 
-function signalEmailHtml({ buyerName, signal, unlockUrl }) {
+function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
   const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
   const posted = new Date(signal.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
+  // First purchase only: calculatorUrl is set by the caller when this
+  // order is the buyer's first-ever paid signal order, and left unset
+  // for repeat buyers — so the bonus goes out with the signal
+  // automatically, and never twice.
+  const bonus = calculatorUrl ? `
+      <h3 style="color:#b8860b">Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
+      <p>Because this is your first signal purchase, the Forex Pulse Profit Calculator is yours free — a $49 value. Download it here: <a href="${calculatorUrl}">${calculatorUrl}</a></p>
+      <p style="color:#666;font-size:13px">The calculator is a demonstration projection tool — it shows what compounding could look like at the inputs you choose. It is not a promise of results.</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your signal is unlocked</h2>
@@ -38,12 +46,13 @@ function signalEmailHtml({ buyerName, signal, unlockUrl }) {
         <tr><td><b>Posted</b></td><td>${posted} (New York)</td></tr>
       </table>
       <p>You can view it any time here: <a href="${unlockUrl}">${unlockUrl}</a></p>
+      ${bonus}
       <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed. This is not financial advice.</p>
       <p>— Forex Pulse</p>
     </div>`;
 }
 
-async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl }) {
+async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calculatorUrl }) {
   const t = transporter();
   if (!t) return { sent: false, reason: 'not_configured' };
   try {
@@ -51,7 +60,7 @@ async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl }) {
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: buyerEmail,
       subject: `Forex Pulse — your ${signal.pair} ${signal.direction} signal is unlocked`,
-      html: signalEmailHtml({ buyerName, signal, unlockUrl }),
+      html: signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }),
     });
     return { sent: true };
   } catch (e) {
@@ -139,7 +148,7 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
   }
 }
 
-module.exports = { sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, indicatorEmailHtml, smtpConfigured: () => !!transporter() };
+module.exports = { sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 8-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

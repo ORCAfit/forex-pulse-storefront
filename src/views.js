@@ -531,6 +531,7 @@ function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToda
   <p class="dash-label">Signal Dashboard</p>
   <h1 class="dash-title">Real-time forex signals across all major pairs</h1>
   <p class="dash-sub">Live prices &amp; daily D1 signals — $20 per signal</p>
+  <p class="bonus-note">Get the Forex Pulse Profit Calculator — a $49 value — free when you buy your first $20 signal.</p>
   <p><button type="button" class="btn btn-gold" id="tutorial-open-btn">Forex Tutorial</button></p>
   <div class="view-toggle">
     <button class="view-btn active" data-view="matrix">Matrix</button>
@@ -781,7 +782,7 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
 <p><a href="/">← Back to storefront</a> · <a href="/owner/logout">Lock Owner view</a></p>`);
 }
 
-function successPage({ order, signal, emailSent }) {
+function successPage({ order, signal, emailSent, isFirstPurchase }) {
   if (!order || !signal) {
     return layout('Payment', `<section class="card narrow"><h2>Payment</h2><p>We could not confirm this payment. If you paid, the unlock email is on its way — otherwise please try again from the signal page.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -799,11 +800,12 @@ function successPage({ order, signal, emailSent }) {
   </tbody></table>
   <p>${emailSent ? 'A confirmation email with these details was sent to ' + esc(order.buyer_email) + '.' : 'Save this page — your unlock link was also emailed to you if email is configured.'}</p>
   <p>Your unlock link (bookmark it): <a href="/unlock/${esc(order.access_token)}">View this signal any time</a></p>
+  ${isFirstPurchase ? calculatorBonusBlock(order.access_token) : ''}
   <p><a href="/">← Back to Forex Pulse</a></p>
 </section>`);
 }
 
-function unlockPage({ order, signal }) {
+function unlockPage({ order, signal, isFirstPurchase }) {
   if (!order || !signal || order.status !== 'paid') {
     return layout('Unlock', `<section class="card narrow"><h2>Signal not unlocked</h2><p>This link does not match a paid order. If you paid $20 for this signal, check your confirmation email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -818,8 +820,23 @@ function unlockPage({ order, signal }) {
     <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
     <tr><td><b>Posted</b></td><td>${fmtTime(signal.created_at)}</td></tr>
   </tbody></table>
+  ${isFirstPurchase ? calculatorBonusBlock(order.access_token) : ''}
   <p><a href="/">← Back to Forex Pulse</a></p>
 </section>`);
+}
+
+// First-purchase bonus block, shown only when the order is the buyer's
+// first-ever paid signal order (isFirstPurchase, checked server-side):
+// the Forex Pulse Profit Calculator, free with the first $20 signal
+// (a $49 value). The link is token-gated (/calculator/:token) and the
+// server re-checks the first-purchase rule before serving the file, so
+// a repeat buyer never sees this block — or the file — again.
+function calculatorBonusBlock(token) {
+  return `
+  <h3>Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
+  <p>Because this is your first signal purchase, the Forex Pulse Profit Calculator is yours free — a $49 value. Project your trading income over 240 trading days: change the starting balance, risk, stop loss and pips, and the whole sheet recalculates.</p>
+  <p><a class="btn btn-gold" href="/calculator/${esc(token)}">Download the Forex Pulse Profit Calculator</a></p>
+  <p class="fine">The calculator is a demonstration projection tool — it shows what compounding could look like at the inputs you choose. It is not a promise of results. Past performance does not guarantee future results.</p>`;
 }
 
 function indicatorSuccessPage({ order, emailSent }) {
