@@ -532,6 +532,8 @@ function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToda
   <h1 class="dash-title">Real-time forex signals across all major pairs</h1>
   <p class="dash-sub">Live prices &amp; daily D1 signals — $20 per signal</p>
   <p class="bonus-note">Get the Forex Pulse Profit Calculator — a $49 value — free when you buy your first $20 signal.</p>
+  <p class="bonus-desc">A 240-day Excel planner — set your lot size, risk and pips per day, and it projects your balance day by day, so you can see the compounding picture before you trade it.</p>
+  <img class="calc-preview" src="/calculator-preview.png" alt="Preview of the Forex Pulse Profit Calculator — a 240-day Excel planner showing the balance projection table" loading="lazy">
   <p><button type="button" class="btn btn-gold" id="tutorial-open-btn">Forex Tutorial</button></p>
   <div class="view-toggle">
     <button class="view-btn active" data-view="matrix">Matrix</button>
