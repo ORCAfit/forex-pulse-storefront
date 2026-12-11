@@ -59,7 +59,7 @@ const TOPICS = [
   {
     id: 'greeting',
     keys: ['hello', 'hi', 'hey', 'good morning', 'good afternoon', 'good evening', 'yo'],
-    reply: 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal.',
+    reply: 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal. Get the Forex Pulse Profit Calculator — a $49 value — free when you purchase your first $20 signal.',
   },
   {
     id: 'thanks',

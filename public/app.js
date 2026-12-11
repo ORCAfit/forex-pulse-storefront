@@ -385,7 +385,7 @@
     var input = document.getElementById('fp-agent-input');
     if (!toggle || !panel || !body || !form || !input) return;
 
-    var GREETING = 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal.';
+    var GREETING = 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal. Get the Forex Pulse Profit Calculator — a $49 value — free when you purchase your first $20 signal.';
     var CHIP_QUESTIONS = [
       'How much is a signal?',
       'What is a D1 signal?',
