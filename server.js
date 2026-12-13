@@ -311,7 +311,7 @@ app.post('/api/agent/lead', (req, res) => {
 });
 
 // Beginner tutorial by email: the visitor leaves an email address in
-// the tutorial section and gets the full 8-lesson tutorial emailed to
+// the tutorial section and gets the full 9-lesson tutorial emailed to
 // them. Reuses the existing lead capture — the email is saved as a lead
 // (Owner Leads, reason "other", note says tutorial) at the same time,
 // so the owner can follow up. If SMTP is not configured the email is

@@ -150,7 +150,7 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
 
 module.exports = { sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml, smtpConfigured: () => !!transporter() };
 
-// Beginner tutorial by email: the full 8-lesson tutorial, written out
+// Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left
 // out). Same SMTP / not-configured behaviour as the buyer emails: the
 // caller must not fail when email is not set up — it returns
@@ -163,7 +163,7 @@ function tutorialEmailHtml() {
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your free beginner forex tutorial</h2>
-      <p>Here is the full beginner tutorial — 8 short lessons. You can also hear it spoken aloud by the Forex Pulse assistant on <a href="${BASE_URL}">${BASE_URL}</a>: tap "Start the spoken tutorial" in the Learn Forex section.</p>
+      <p>Here is the full beginner tutorial — 9 short lessons. You can also hear it spoken aloud by the Forex Pulse assistant on <a href="${BASE_URL}">${BASE_URL}</a>: tap "Start the spoken tutorial" in the Learn Forex section.</p>
       ${lessons}
       <p style="color:#666;font-size:13px">Trading involves risk. This tutorial is education only and is not financial advice. No signal, indicator or system can guarantee a profit, and past results never promise future ones. Only trade money you can afford to lose.</p>
       <p style="color:#666;font-size:13px">You asked for this tutorial on 4xpulse.com. Reply to this email if you no longer want messages from Forex Pulse.</p>

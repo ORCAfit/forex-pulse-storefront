@@ -395,7 +395,7 @@ function indicatorsSection(avail) {
 
 // --- Beginner tutorial: free spoken walkthrough for new traders, with
 // the same lessons in print. The visitor picks: the assistant talks
-// them through the 8 lessons by voice (spoken is the main one), or they
+// them through the 9 lessons by voice (spoken is the main one), or they
 // read the written steps at their own pace. Both options live side by
 // side in this section, with the email form right there either way.
 // The written lessons are rendered from the same TUTORIAL_LESSONS in
@@ -409,17 +409,17 @@ function tutorialSection() {
   <div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0">
     <div style="flex:1;min-width:230px;border:1px solid var(--gold);border-radius:10px;padding:14px">
       <h3 style="color:var(--gold);margin:0 0 6px">Spoken walkthrough</h3>
-      <p>The Forex Pulse assistant talks you through the 8 lessons by voice, one at a time.</p>
+      <p>The Forex Pulse assistant talks you through the 9 lessons by voice, one at a time.</p>
       <p><button type="button" class="btn btn-gold" id="tutorial-start-btn">Start the spoken tutorial</button></p>
     </div>
     <div style="flex:1;min-width:230px;border:1px solid var(--gold-dim);border-radius:10px;padding:14px">
       <h3 style="color:var(--gold);margin:0 0 6px">Written steps</h3>
-      <p>The same 8 lessons in print — read them at your own pace.</p>
+      <p>The same 9 lessons in print — read them at your own pace.</p>
       <p><button type="button" class="btn" id="tutorial-read-btn">Read the written steps</button></p>
     </div>
   </div>
   <details id="tutorial-written">
-    <summary>Read the written steps — all 8 lessons</summary>
+    <summary>Read the written steps — all 9 lessons</summary>
     ${written}
   </details>
   <form class="tutorial-email-form" id="tutorial-email-form" novalidate>

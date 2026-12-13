@@ -149,7 +149,7 @@ const TOPICS = [
 ];
 
 // --- Beginner tutorial ----------------------------------------------------
-// Spoken walkthrough for new traders, in 8 short lessons. Each lesson
+// Spoken walkthrough for new traders, in 9 short lessons. Each lesson
 // reply is kept well under 900 characters so the paid voice endpoint
 // (1000-character limit) can speak it in full through the same voice as
 // the rest of the assistant. Lessons are numbered: the visitor types or
@@ -209,7 +209,13 @@ const TUTORIAL_LESSONS = [
     n: 8,
     title: 'Risk first',
     body: 'Learn on a demo account first. Risk only a small part of your account on any one trade, and always use a stop loss. Never trade money you need for bills or rent. No signal, indicator or system can guarantee a profit, and past results never promise future ones. This tutorial is education only — it is not financial advice.',
-    next: 'That is the whole tutorial — all 8 lessons. The Forex Signals section on this page shows today\'s D1 signals at $20 each, and the MT4 Indicators section has FLR and FBPI if you want tools for your charts.',
+    next: 'Next: lesson 9, start with the daily chart. Type "lesson 9" to continue.',
+  },
+  {
+    n: 9,
+    title: 'Start with the daily chart',
+    body: 'Quick lesson I wish someone gave me early: Start with the DAILY chart. Always. The D1 trend tells you the direction that matters. H4 and H1 are only for refining an entry that already agrees with D1, never for fighting it. My daily routine: 1. Mark yesterday\'s high and low. 2. Note the D1 trend in one sentence. 3. Wait for price to come to a level. Do not chase it. Plan for success, succeed because you planned it. Trading Forex carries risk. This is analysis, not financial advice.',
+    next: 'That is the whole tutorial — all 9 lessons. The Forex Signals section on this page shows today\'s D1 signals at $20 each, and the MT4 Indicators section has FLR and FBPI if you want tools for your charts.',
   },
 ];
 
@@ -230,6 +236,7 @@ const TUTORIAL_KEYS = {
   6: ['lesson 6', 'lesson six', 'what is a lot', 'what are lots', 'lot size', 'lot sizes'],
   7: ['lesson 7', 'lesson seven', 'account balance', 'balance', 'equity', 'margin', 'free margin', 'what is margin', 'what is equity'],
   8: ['lesson 8', 'lesson eight', 'risk management', 'trading risk', 'how much should i risk'],
+  9: ['lesson 9', 'lesson nine', 'start with the daily chart', 'daily chart', 'daily routine'],
 };
 
 const TUTORIAL_TOPICS = TUTORIAL_LESSONS.map((lesson) => ({
@@ -242,7 +249,7 @@ TUTORIAL_TOPICS.push({
   keys: ['tutorial', 'beginner tutorial', 'forex tutorial', 'start tutorial', 'start the beginner tutorial', 'learn forex', 'learn to trade', 'forex for beginners', 'new to forex', 'new to trading', 'how do i start trading', 'how to start trading', 'trading tutorial'],
   // The choice: spoken walkthrough or written steps. Spoken stays the
   // main one — the visitor picks by tapping a suggestion below.
-  reply: 'Here\'s the free beginner tutorial — 8 short lessons. Pick how you want it: tap "Listen to the spoken tutorial" and I\'ll talk you through it lesson by lesson, or tap "Read the written steps" and I\'ll open the written lessons on this page for you to read at your own pace. You can also type your email address here and our team will send you the full tutorial by email.',
+  reply: 'Here\'s the free beginner tutorial — 9 short lessons. Pick how you want it: tap "Listen to the spoken tutorial" and I\'ll talk you through it lesson by lesson, or tap "Read the written steps" and I\'ll open the written lessons on this page for you to read at your own pace. You can also type your email address here and our team will send you the full tutorial by email.',
 });
 TUTORIAL_TOPICS.push({
   id: 'tutorial-listen',
@@ -255,7 +262,7 @@ TUTORIAL_TOPICS.push({
   // The written lessons live in the Learn Forex section on the page.
   // scrollTo tells the frontend to scroll there and open them; the
   // server passes it through in the chat response (see server.js).
-  reply: 'Here are the written steps — I\'ve opened all 8 lessons in the Learn Forex section on this page, so you can read them at your own pace. The email form is right there too if you want the full tutorial sent to you.',
+  reply: 'Here are the written steps — I\'ve opened all 9 lessons in the Learn Forex section on this page, so you can read them at your own pace. The email form is right there too if you want the full tutorial sent to you.',
   scrollTo: '#tutorial',
 });
 TUTORIAL_TOPICS.push({
