@@ -107,6 +107,75 @@ db.exec(`
   );
 `);
 
+// --- Five Nine Entry migrations (backward compatible) ---------------------
+// Existing databases keep every row: the signals columns are added only
+// when PRAGMA says they are missing, and they are all nullable, so a
+// signal typed in by hand (one take_profit, no tp1/tp2/tp3) works
+// exactly as before. A published Five Nine Entry signal stores
+// take_profit = tp1 for the old NOT NULL column, shows all three targets
+// to its buyer, and is EXCLUDED from automatic price closing (see
+// src/prices.js evaluateSignals) — only the owner closes it by hand.
+{
+  const cols = db.prepare('PRAGMA table_info(signals)').all().map((c) => c.name);
+  const add = {
+    tp1: 'REAL', tp2: 'REAL', tp3_status: 'TEXT', tp3_price: 'REAL',
+    tp3_time: 'TEXT', timeframe: 'TEXT', source: 'TEXT',
+  };
+  for (const [name, type] of Object.entries(add)) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE signals ADD COLUMN ${name} ${type}`);
+  }
+}
+db.exec(`
+  -- Five Nine Entry drafts from the MT4 indicator (contract in
+  -- src/five-nine-entry.js). Owner-only: a draft is never shown on any
+  -- public page, API or alert. client_id is the indicator's own id for
+  -- the record, so a resend (for example the TP3 flip) updates the same
+  -- row instead of duplicating it. signal_id links the public signal
+  -- once the owner publishes the draft.
+  CREATE TABLE IF NOT EXISTS five_nine_entry_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id TEXT NOT NULL UNIQUE,
+    pair TEXT NOT NULL,
+    timeframe TEXT NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('BUY','SELL')),
+    rank TEXT NOT NULL DEFAULT '',
+    opening_price REAL NOT NULL,
+    opening_time TEXT NOT NULL,
+    stop_loss REAL NOT NULL,
+    renko_dot TEXT NOT NULL,
+    renko_dot_time TEXT NOT NULL,
+    tp1 REAL NOT NULL,
+    tp2 REAL NOT NULL,
+    tp3_status TEXT NOT NULL DEFAULT 'waiting' CHECK (tp3_status IN ('waiting','flipped')),
+    tp3_price REAL,
+    tp3_time TEXT,
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','discarded')),
+    signal_id INTEGER REFERENCES signals(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_fne_drafts_status ON five_nine_entry_drafts(status);
+  -- One row per paid order per manually closed signal: the closing
+  -- email's own record, so a repeated click can never resend a sent
+  -- email and an unsent one (SMTP missing or failed) stays visible in
+  -- the Owner area with a resend control. status is
+  -- pending | sent | failed; "pending" includes email not configured.
+  CREATE TABLE IF NOT EXISTS signal_closing_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    order_id INTEGER NOT NULL REFERENCES orders(id),
+    result TEXT NOT NULL CHECK (result IN ('won','lost','closed')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sent_at TEXT,
+    UNIQUE (signal_id, order_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_closing_emails_signal ON signal_closing_emails(signal_id);
+`);
+
 const nowIso = () => new Date().toISOString();
 
 function createSignal({ pair, direction, entry, takeProfit, stopLoss }) {
@@ -370,6 +439,160 @@ function getVisitorStats() {
   return totals;
 }
 
+// --- Five Nine Entry drafts (Owner view only) ------------------------------
+function getFiveNineDraft(id) {
+  return db.prepare('SELECT * FROM five_nine_entry_drafts WHERE id = ?').get(id) || null;
+}
+
+function getFiveNineDraftByClientId(clientId) {
+  return db.prepare('SELECT * FROM five_nine_entry_drafts WHERE client_id = ?').get(clientId) || null;
+}
+
+function listFiveNineDrafts() {
+  return db.prepare('SELECT * FROM five_nine_entry_drafts ORDER BY created_at DESC, id DESC').all();
+}
+
+// TP3 only ever moves forward: a waiting record never un-flips a flipped
+// TP3. A flipped resend carries the latest flipped price and time.
+function mergedTp3(existing, record) {
+  if (existing.tp3_status === 'flipped' && record.tp3_status !== 'flipped') {
+    return { tp3_status: existing.tp3_status, tp3_price: existing.tp3_price, tp3_time: existing.tp3_time };
+  }
+  return { tp3_status: record.tp3_status, tp3_price: record.tp3_price, tp3_time: record.tp3_time };
+}
+
+/**
+ * Idempotent upsert by client_id. Returns { draft, created }.
+ *   - new client_id: a fresh draft;
+ *   - still a draft: the latest snapshot replaces the fields (TP3 never
+ *     goes backwards) — the owner reads it before anything is published;
+ *   - published: ONLY the TP3 fields may move, on the draft and the
+ *     linked signal together. The published direction, entry, stop loss,
+ *     TP1 and TP2 are kept exactly as published, whatever a resend says;
+ *   - discarded: stays discarded, never resurrected; the TP3 record is
+ *     still accepted and stored.
+ */
+function upsertFiveNineDraft(record) {
+  const ts = nowIso();
+  const existing = getFiveNineDraftByClientId(record.client_id);
+  if (!existing) {
+    const r = db.prepare(`INSERT INTO five_nine_entry_drafts
+      (client_id, pair, timeframe, direction, rank, opening_price, opening_time,
+       stop_loss, renko_dot, renko_dot_time, tp1, tp2, tp3_status, tp3_price,
+       tp3_time, status, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      record.client_id, record.pair, record.timeframe, record.direction,
+      record.rank, record.opening_price, record.opening_time, record.stop_loss,
+      record.renko_dot, record.renko_dot_time, record.tp1, record.tp2,
+      record.tp3_status, record.tp3_price, record.tp3_time, 'draft', ts, ts);
+    return { draft: getFiveNineDraft(r.lastInsertRowid), created: true };
+  }
+  const tp3 = mergedTp3(existing, record);
+  if (existing.status === 'draft') {
+    db.prepare(`UPDATE five_nine_entry_drafts SET pair = ?, timeframe = ?,
+      direction = ?, rank = ?, opening_price = ?, opening_time = ?,
+      stop_loss = ?, renko_dot = ?, renko_dot_time = ?, tp1 = ?, tp2 = ?,
+      tp3_status = ?, tp3_price = ?, tp3_time = ?, updated_at = ? WHERE id = ?`).run(
+      record.pair, record.timeframe, record.direction, record.rank,
+      record.opening_price, record.opening_time, record.stop_loss,
+      record.renko_dot, record.renko_dot_time, record.tp1, record.tp2,
+      tp3.tp3_status, tp3.tp3_price, tp3.tp3_time, ts, existing.id);
+  } else {
+    db.prepare(`UPDATE five_nine_entry_drafts SET tp3_status = ?, tp3_price = ?,
+      tp3_time = ?, updated_at = ? WHERE id = ?`)
+      .run(tp3.tp3_status, tp3.tp3_price, tp3.tp3_time, ts, existing.id);
+    if (existing.status === 'published' && existing.signal_id) {
+      db.prepare(`UPDATE signals SET tp3_status = ?, tp3_price = ?, tp3_time = ?,
+        updated_at = ? WHERE id = ?`)
+        .run(tp3.tp3_status, tp3.tp3_price, tp3.tp3_time, ts, existing.signal_id);
+    }
+  }
+  return { draft: getFiveNineDraft(existing.id), created: false };
+}
+
+function discardFiveNineDraft(id) {
+  // Only a draft can be discarded — a published signal is closed from the
+  // signals list, never unpublished from here.
+  db.prepare("UPDATE five_nine_entry_drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND status = 'draft'")
+    .run(nowIso(), id);
+  return getFiveNineDraft(id);
+}
+
+/**
+ * Publish one draft as a public signal, once. The caller has already
+ * checked the gates (D1 only, a public pair — see
+ * src/five-nine-entry.js publishBlockReason) and passes the public pair
+ * spelling ("EUR/USD"). An already-published draft returns its linked
+ * signal with created: false, so a second click can never duplicate the
+ * signal or its notice. take_profit = tp1 keeps the old NOT NULL column
+ * filled; tp1/tp2/tp3 carry the real three targets.
+ */
+function publishFiveNineDraft(id, publicPairName) {
+  const draft = getFiveNineDraft(id);
+  if (!draft) return null;
+  if (draft.status === 'published') {
+    return { draft, signal: draft.signal_id ? getSignal(draft.signal_id) : null, created: false };
+  }
+  if (draft.status !== 'draft') return { draft, signal: null, created: false };
+  const ts = nowIso();
+  db.exec('BEGIN');
+  try {
+    const r = db.prepare(`INSERT INTO signals
+      (pair, direction, entry, take_profit, stop_loss, status, created_at,
+       updated_at, tp1, tp2, tp3_status, tp3_price, tp3_time, timeframe, source)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      publicPairName, draft.direction, draft.opening_price, draft.tp1,
+      draft.stop_loss, 'open', ts, ts, draft.tp1, draft.tp2, draft.tp3_status,
+      draft.tp3_price, draft.tp3_time, draft.timeframe, 'five_nine_entry');
+    db.prepare("UPDATE five_nine_entry_drafts SET status = 'published', signal_id = ?, updated_at = ? WHERE id = ?")
+      .run(r.lastInsertRowid, ts, draft.id);
+    db.exec('COMMIT');
+    return { draft: getFiveNineDraft(draft.id), signal: getSignal(r.lastInsertRowid), created: true };
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// --- Closing emails (one per paid order, manual close only) ---------------
+// Rows are created for the paid orders of exactly this signal, and the
+// UNIQUE (signal_id, order_id) makes a repeated close or resend safe:
+// a sent row is never sent again.
+function createClosingEmails(signalId, result) {
+  const ts = nowIso();
+  const paid = db.prepare("SELECT * FROM orders WHERE signal_id = ? AND status = 'paid' ORDER BY id").all(signalId);
+  for (const o of paid) {
+    db.prepare(`INSERT OR IGNORE INTO signal_closing_emails
+      (signal_id, order_id, result, status, attempts, created_at, updated_at)
+      VALUES (?,?,?,?,0,?,?)`).run(signalId, o.id, result, 'pending', ts, ts);
+  }
+  return listClosingEmailsForSignal(signalId);
+}
+
+function listClosingEmailsForSignal(signalId) {
+  return db.prepare('SELECT * FROM signal_closing_emails WHERE signal_id = ? ORDER BY id').all(signalId);
+}
+
+function getClosingEmail(id) {
+  return db.prepare('SELECT * FROM signal_closing_emails WHERE id = ?').get(id) || null;
+}
+
+function listClosingEmails() {
+  return db.prepare(`SELECT c.*, s.pair AS signal_pair, o.buyer_name, o.buyer_email
+    FROM signal_closing_emails c
+    JOIN signals s ON s.id = c.signal_id
+    JOIN orders o ON o.id = c.order_id
+    ORDER BY c.created_at DESC, c.id DESC`).all();
+}
+
+function setClosingEmailResult(id, status, error) {
+  const ts = nowIso();
+  db.prepare(`UPDATE signal_closing_emails SET status = ?, attempts = attempts + 1,
+    last_error = ?, updated_at = ?, sent_at = ? WHERE id = ?`)
+    .run(status, error || null, ts, status === 'sent' ? ts : null, id);
+  return getClosingEmail(id);
+}
+
 module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
@@ -383,4 +606,8 @@ module.exports = {
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,
   recordVisitorMetric, getVisitorStats, VISITOR_METRICS,
+  getFiveNineDraft, getFiveNineDraftByClientId, listFiveNineDrafts,
+  upsertFiveNineDraft, discardFiveNineDraft, publishFiveNineDraft,
+  createClosingEmails, listClosingEmailsForSignal, getClosingEmail,
+  listClosingEmails, setClosingEmailResult,
 };

@@ -23,6 +23,7 @@ const indicators = require('./src/indicators');
 const agent = require('./src/agent');
 const notify = require('./src/notify');
 const health = require('./src/health');
+const fiveNine = require('./src/five-nine-entry');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -81,6 +82,35 @@ app.post('/webhooks/stripe', express.raw({ type: 'application/json' }), async (r
     }
   }
   res.json({ received: true });
+});
+
+// --- Five Nine Entry ingest (MT4 indicator -> Owner draft) ----------------
+// Contract in src/five-nine-entry.js. Registered before the global JSON
+// parser so this route keeps its own small body limit, and the key is
+// checked before the body is even read. Disabled (503) until
+// FIVE_NINE_ENTRY_INGEST_KEY is set to at least 24 characters; a wrong
+// key is a generic 401 and a bad record a generic 400. No level, key or
+// draft detail is ever logged or echoed — success says only the draft's
+// status. A record never posts a signal: it lands as a private Owner
+// draft (or updates TP3 on the draft / published signal it belongs to).
+const fiveNineJson = express.json({ limit: '8kb' });
+app.post('/api/five-nine-entry/records', (req, res) => {
+  if (!fiveNine.ingestConfigured()) return res.status(503).json({ ok: false, error: 'Unavailable.' });
+  if (!fiveNine.ingestKeyOk(req.headers['x-five-nine-entry-key'])) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized.' });
+  }
+  return fiveNineJson(req, res, (err) => {
+    if (err) return res.status(400).json({ ok: false, error: 'Invalid record.' });
+    const record = fiveNine.validateRecord(req.body);
+    if (!record) return res.status(400).json({ ok: false, error: 'Invalid record.' });
+    try {
+      const { draft, created } = db.upsertFiveNineDraft(record);
+      return res.status(created ? 201 : 200).json({ ok: true, status: draft.status });
+    } catch (e) {
+      console.error('Five Nine Entry ingest failed to store a record.');
+      return res.status(500).json({ ok: false, error: 'Unavailable.' });
+    }
+  });
 });
 
 app.use(express.json());
@@ -486,7 +516,9 @@ app.post('/api/orders', async (req, res) => {
         price_data: {
           currency: 'usd',
           unit_amount: SIGNAL_PRICE_CENTS,
-          product_data: { name: `Forex Pulse Signal — ${signal.pair} ${signal.direction}` },
+          // Pair only: the buyer sees this name BEFORE paying, so the
+            // direction stays locked here exactly as on the storefront.
+            product_data: { name: `Forex Pulse Signal — ${signal.pair}` },
         },
         quantity: 1,
       }],
@@ -707,6 +739,8 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     dailySummary: buildSummary(allSignals, {}),
     storeHealth,
     smtpConfigured: mail.smtpConfigured(),
+    fiveNineDrafts: db.listFiveNineDrafts(),
+    closingEmails: db.listClosingEmails(),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));
@@ -732,17 +766,102 @@ app.post('/owner/signals', auth.requireOwner, (req, res) => {
   res.redirect('/owner?notice=' + encodeURIComponent(`${direction} signal for ${pair} posted.`));
 });
 
-app.post('/owner/signals/:id/close', auth.requireOwner, (req, res) => {
-  db.setSignalStatus(Number(req.params.id), 'closed');
-  res.redirect('/owner');
+// --- Manual closing + closing emails ---------------------------------------
+// A three-target Five Nine Entry signal is closed ONLY here, by hand —
+// price never closes it (src/prices.js). Legacy signals can be closed
+// here too, and the closing email works the same for both. Only the
+// FIRST open -> won/lost/closed transition does anything: a repeated
+// click on a finished signal changes nothing and resends nothing. Each
+// paid buyer of exactly this signal gets one recorded closing email
+// (src/db.js signal_closing_emails); SMTP missing leaves it pending and
+// a send error leaves it failed, both visible in the Owner area with a
+// resend control — never claimed as sent.
+async function attemptClosingEmail(row) {
+  if (!row || row.status === 'sent') return row;
+  const signal = db.getSignal(row.signal_id);
+  const order = db.getOrder(row.order_id);
+  if (!signal || !order || order.status !== 'paid') return row;
+  const result = await mail.sendClosingEmail({
+    buyerName: order.buyer_name, buyerEmail: order.buyer_email,
+    signal, result: row.result,
+  });
+  if (result.sent) return db.setClosingEmailResult(row.id, 'sent');
+  if (result.reason === 'not_configured') {
+    return db.setClosingEmailResult(row.id, 'pending', 'email not configured');
+  }
+  return db.setClosingEmailResult(row.id, 'failed', result.error || 'send failed');
+}
+
+function manualClose(status) {
+  return async (req, res) => {
+    const signal = db.getSignal(Number(req.params.id));
+    if (!signal) return res.redirect('/owner?error=' + encodeURIComponent('Signal not found.'));
+    if (signal.status !== 'open') {
+      return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} is already ${signal.status} — nothing changed and no email was resent.`));
+    }
+    db.setSignalStatus(signal.id, status);
+    const rows = db.createClosingEmails(signal.id, status);
+    let sent = 0;
+    for (const row of rows) {
+      const after = await attemptClosingEmail(row);
+      if (after && after.status === 'sent') sent += 1;
+    }
+    const word = status === 'closed' ? 'closed' : `marked ${status}`;
+    const mailNote = rows.length
+      ? ` Closing emails: ${sent} sent, ${rows.length - sent} pending or failed (see Closing emails).`
+      : ' No paid buyers, so no closing email.';
+    return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} ${word}.${mailNote}`));
+  };
+}
+app.post('/owner/signals/:id/close', auth.requireOwner, manualClose('closed'));
+app.post('/owner/signals/:id/won', auth.requireOwner, manualClose('won'));
+app.post('/owner/signals/:id/lost', auth.requireOwner, manualClose('lost'));
+
+// Resend one unsent closing email. A sent row is refused here as well as
+// in attemptClosingEmail, so no buyer can ever get it twice.
+app.post('/owner/closing-emails/:id/resend', auth.requireOwner, async (req, res) => {
+  const row = db.getClosingEmail(Number(req.params.id));
+  if (!row) return res.redirect('/owner?error=' + encodeURIComponent('Closing email not found.'));
+  if (row.status === 'sent') {
+    return res.redirect('/owner?notice=' + encodeURIComponent('That closing email was already sent — it was not sent again.'));
+  }
+  const after = await attemptClosingEmail(row);
+  const msg = after && after.status === 'sent'
+    ? 'Closing email sent.'
+    : `Closing email still ${after ? after.status : 'pending'} — it has NOT sent. Check the email settings, then resend.`;
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
-app.post('/owner/signals/:id/won', auth.requireOwner, (req, res) => {
-  db.setSignalStatus(Number(req.params.id), 'won');
-  res.redirect('/owner');
+
+// --- Five Nine Entry drafts (Owner view only) -------------------------------
+// Publish keeps the site rule: D1 only, and only a pair the public page
+// already carries (publishBlockReason says why in plain words). A valid
+// draft publishes once — a second click returns the same signal with no
+// duplicate and no second notice — and the first publish posts exactly
+// like a hand-typed signal: locked $20 signal, NEW until midnight New
+// York, and the same pair-only Telegram / Discord / email notice.
+app.post('/owner/five-nine-entry/:id/publish', auth.requireOwner, (req, res) => {
+  const draft = db.getFiveNineDraft(Number(req.params.id));
+  if (!draft) return res.redirect('/owner?error=' + encodeURIComponent('Draft not found.'));
+  if (draft.status === 'published') {
+    return res.redirect('/owner?notice=' + encodeURIComponent('That draft is already published — nothing was posted again.'));
+  }
+  const block = fiveNine.publishBlockReason(draft);
+  if (block) return res.redirect('/owner?error=' + encodeURIComponent(block));
+  const { signal, created } = db.publishFiveNineDraft(draft.id, fiveNine.publicPair(draft.pair));
+  if (!signal) return res.redirect('/owner?error=' + encodeURIComponent('That draft could not be published.'));
+  if (created) {
+    notify.postSignalNotice(signal).catch((e) => console.error('Signal notice failed:', e.message));
+  }
+  return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} D1 signal published from the Five Nine Entry draft.`));
 });
-app.post('/owner/signals/:id/lost', auth.requireOwner, (req, res) => {
-  db.setSignalStatus(Number(req.params.id), 'lost');
-  res.redirect('/owner');
+
+app.post('/owner/five-nine-entry/:id/discard', auth.requireOwner, (req, res) => {
+  const draft = db.discardFiveNineDraft(Number(req.params.id));
+  if (!draft) return res.redirect('/owner?error=' + encodeURIComponent('Draft not found.'));
+  const msg = draft.status === 'discarded'
+    ? 'Draft discarded. It stays in the list and cannot be published.'
+    : 'Only a waiting draft can be discarded — nothing changed.';
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 app.post('/owner/signals/:id/delete', auth.requireOwner, (req, res) => {
   db.deleteSignal(Number(req.params.id));
@@ -808,6 +927,7 @@ app.listen(PORT, () => {
   console.log(`Stripe: ${stripe ? 'configured' : 'NOT configured (STRIPE_SECRET_KEY missing)'}`);
   console.log(`Voice: ${process.env.ELEVENLABS_API_KEY ? 'ElevenLabs configured' : 'NOT configured — assistant falls back to browser speech'}`);
   console.log(`Email: ${mail.smtpConfigured() ? 'SMTP configured' : 'NOT configured — buyer emails will show as manual-send in Orders'}`);
+  console.log(`Five Nine Entry drafts: ${fiveNine.ingestConfigured() ? 'ingest configured' : 'NOT configured (FIVE_NINE_ENTRY_INGEST_KEY missing or too short) — endpoint disabled'}`);
   const noticeCfg = notify.configured();
   console.log(`5 PM notices: Telegram ${noticeCfg.telegram ? 'configured' : 'NOT configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHANNEL_ID missing)'}; Discord ${noticeCfg.discord ? 'configured' : 'NOT configured (DISCORD_WEBHOOK_URL missing)'}`);
 });

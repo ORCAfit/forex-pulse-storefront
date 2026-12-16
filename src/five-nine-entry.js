@@ -1,0 +1,173 @@
+'use strict';
+/**
+ * Five Nine Entry — Owner drafts sent by the MT4 indicator.
+ *
+ * SHARED CONTRACT with the indicator (do not change one side alone):
+ *   POST /api/five-nine-entry/records
+ *   Header: X-Five-Nine-Entry-Key: <key>   Content-Type: application/json
+ *   The key lives ONLY in the FIVE_NINE_ENTRY_INGEST_KEY env var (set by
+ *   hand in Render and in the indicator inputs — never in code, logs or
+ *   responses). Absent or shorter than 24 characters disables the
+ *   endpoint entirely (503). A wrong key is a generic 401; the
+ *   comparison is constant-time.
+ *   JSON: { client_id, pair, timeframe, direction, rank, opening_price,
+ *           opening_time, stop_loss, renko_dot, renko_dot_time, tp1, tp2,
+ *           tp3_status, tp3_price, tp3_time }
+ *   Times are "YYYY.MM.DD HH:MM:SS" broker-time strings. Success is
+ *   { ok: true, status: "draft" | "published" | "discarded" } and never
+ *   echoes a level; a bad record is a generic 400.
+ *
+ * A record is an Owner DRAFT, never a public signal: drafts, and every
+ * direction / entry / stop / target in them, stay in the Owner area
+ * until the owner publishes one by hand. Records are stored for any of
+ * the indicator's 16 pairs and any timeframe, but publishing keeps the
+ * storefront rule — D1 only, and only a pair the public page already
+ * carries (src/prices.js PAIRS). The public pair matrix is not expanded
+ * here.
+ *
+ * Upsert rules by client_id (see src/db.js upsertFiveNineDraft):
+ *   - still a draft: the latest snapshot replaces the fields, except
+ *     TP3 never goes backwards from flipped to waiting;
+ *   - published: ONLY the TP3 fields may move (draft and the linked
+ *     signal together) — a resend can never silently rewrite the
+ *     published direction, entry, stop loss, TP1 or TP2;
+ *   - discarded: stays discarded (never resurrected silently); a TP3
+ *     update is still accepted and recorded.
+ */
+const crypto = require('crypto');
+const { PAIRS } = require('./prices');
+
+// The indicator's 16 pairs, in its own no-slash form.
+const INDICATOR_PAIRS = [
+  'AUDJPY', 'AUDUSD', 'CADJPY', 'CHFJPY', 'EURAUD', 'EURGBP', 'EURJPY',
+  'EURUSD', 'GBPAUD', 'GBPJPY', 'GBPUSD', 'NZDJPY', 'NZDUSD', 'USDCAD',
+  'USDCHF', 'USDJPY',
+];
+const TIMEFRAMES = ['W1', 'D1', 'H4', 'H1', 'M15'];
+const RANKS = ['DOM', 'MAJ', 'MIN', ''];
+
+// "EURUSD" -> "EUR/USD" for the pairs the public page carries, else null.
+function publicPair(pair) {
+  const found = PAIRS.find((p) => p.pair.replace('/', '') === pair);
+  return found ? found.pair : null;
+}
+
+function ingestConfigured() {
+  const key = process.env.FIVE_NINE_ENTRY_INGEST_KEY || '';
+  return key.length >= 24;
+}
+
+// Constant-time key check: both sides are hashed first, so neither the
+// key nor its length can be read from the timing. Returns false when
+// the endpoint is not configured — the caller answers 503 before this.
+function ingestKeyOk(candidate) {
+  const expected = process.env.FIVE_NINE_ENTRY_INGEST_KEY || '';
+  if (expected.length < 24 || typeof candidate !== 'string' || !candidate) return false;
+  const a = crypto.createHash('sha256').update(candidate).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+const TIME_RE = /^(\d{4})\.(\d{2})\.(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+function validTimeString(s) {
+  if (typeof s !== 'string') return false;
+  const m = TIME_RE.exec(s);
+  if (!m) return false;
+  const [, y, mo, d, h, mi, se] = m.map(Number);
+  if (h > 23 || mi > 59 || se > 59) return false;
+  // Round-trip through a UTC date so 2026.02.30 and month 13 are refused.
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+const positive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/**
+ * Validate one contract record. Returns the cleaned record, or null for
+ * anything invalid — the route answers one generic 400 either way, so a
+ * bad request never learns which field or level was wrong. The
+ * indicator only sends checked snapshots; the server still checks every
+ * enum, price side and time itself.
+ */
+function validateRecord(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const b = body;
+  if (typeof b.client_id !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(b.client_id)) return null;
+  if (!INDICATOR_PAIRS.includes(b.pair)) return null;
+  if (!TIMEFRAMES.includes(b.timeframe)) return null;
+  if (b.direction !== 'BUY' && b.direction !== 'SELL') return null;
+  if (!RANKS.includes(b.rank)) return null;
+  if (![b.opening_price, b.stop_loss, b.tp1, b.tp2].every(positive)) return null;
+  if (!validTimeString(b.opening_time) || !validTimeString(b.renko_dot_time)) return null;
+  if (b.renko_dot !== 'MAIN' && b.renko_dot !== 'WEAK') return null;
+  // Stop on the losing side, TP1 then TP2 (farther) on the winning side.
+  if (b.direction === 'BUY' && !(b.stop_loss < b.opening_price && b.opening_price < b.tp1 && b.tp1 < b.tp2)) return null;
+  if (b.direction === 'SELL' && !(b.stop_loss > b.opening_price && b.opening_price > b.tp1 && b.tp1 > b.tp2)) return null;
+  if (b.tp3_status !== 'waiting' && b.tp3_status !== 'flipped') return null;
+  let tp3Price = null;
+  let tp3Time = null;
+  if (b.tp3_status === 'flipped') {
+    // A flipped TP3 must carry its price and time. No side check: the
+    // 5-of-9 flip can print anywhere, and that is the record's fact.
+    if (!positive(b.tp3_price) || !validTimeString(b.tp3_time)) return null;
+    tp3Price = b.tp3_price;
+    tp3Time = b.tp3_time;
+  }
+  // A waiting TP3 is stored with no price and no time, whatever rode along.
+  return {
+    client_id: b.client_id,
+    pair: b.pair,
+    timeframe: b.timeframe,
+    direction: b.direction,
+    rank: b.rank,
+    opening_price: b.opening_price,
+    opening_time: b.opening_time,
+    stop_loss: b.stop_loss,
+    renko_dot: b.renko_dot,
+    renko_dot_time: b.renko_dot_time,
+    tp1: b.tp1,
+    tp2: b.tp2,
+    tp3_status: b.tp3_status,
+    tp3_price: tp3Price,
+    tp3_time: tp3Time,
+  };
+}
+
+/**
+ * Why a draft cannot be published, in plain Owner-page words, or null
+ * when it can. Signals here are D1 only and the public page carries its
+ * own pair set — a draft outside either rule is kept for the owner to
+ * read, never published, and the matrix is never widened to fit it.
+ */
+function publishBlockReason(draft) {
+  if (!draft) return 'Draft not found.';
+  if (draft.status === 'published') return 'Already published.';
+  if (draft.status === 'discarded') return 'Discarded — a discarded draft cannot be published.';
+  if (draft.timeframe !== 'D1') {
+    return `Not D1 (${draft.timeframe}) — signals on this site are D1 only, so this draft cannot be published.`;
+  }
+  if (!publicPair(draft.pair)) {
+    return `${draft.pair} is not one of the pairs on the public page, so this draft cannot be published.`;
+  }
+  return null;
+}
+
+// A published Five Nine Entry signal carries three targets; a signal
+// typed in by hand (legacy) has the one take_profit column only.
+function isThreeTp(signal) {
+  return !!signal && signal.tp1 != null && signal.tp2 != null;
+}
+
+// TP3 in plain words for the Owner page, the buyer pages and the emails.
+// The time is the indicator's broker-time string, and says so.
+function tp3Label(row) {
+  if (row && row.tp3_status === 'flipped') {
+    return `Flipped at ${row.tp3_price} (${row.tp3_time} broker time)`;
+  }
+  return 'Waiting for the 5-of-9 flip';
+}
+
+module.exports = {
+  INDICATOR_PAIRS, TIMEFRAMES, publicPair, ingestConfigured, ingestKeyOk,
+  validateRecord, publishBlockReason, isThreeTp, tp3Label,
+};

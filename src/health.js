@@ -23,6 +23,8 @@
  * Checks are cached for 5 minutes and any failure to run them returns
  * "unavailable" rather than breaking the Owner page.
  */
+const fiveNine = require('./five-nine-entry');
+
 const CACHE_MS = 5 * 60 * 1000;
 let cache = { at: 0, result: null };
 
@@ -121,6 +123,19 @@ function checkNotices(notify, db) {
   return { id: 'notices', label: '5 PM signal notices (Telegram / Discord)', status, detail: detail.join(' ') };
 }
 
+function checkFiveNineEntry() {
+  if (!fiveNine.ingestConfigured()) {
+    return {
+      id: 'five_nine_entry', label: 'Five Nine Entry drafts (indicator)', status: 'warning',
+      detail: 'Not configured — FIVE_NINE_ENTRY_INGEST_KEY is not set in Render (or is shorter than 24 characters), so the indicator cannot send Owner drafts and the endpoint stays disabled. Set the same long key in Render and in the indicator inputs.',
+    };
+  }
+  return {
+    id: 'five_nine_entry', label: 'Five Nine Entry drafts (indicator)', status: 'ok',
+    detail: 'Ingest key is set — the indicator can send Owner drafts. Drafts stay private in this Owner area until you publish one.',
+  };
+}
+
 /**
  * Run all checks (cached 5 minutes). Returns
  * { generatedAt, checks: [{ id, label, status, detail }] }.
@@ -134,6 +149,7 @@ async function getStoreHealth({ stripe, mail, db, notify }) {
       checkWebhook(),
       checkEmail(db, mail),
       checkNotices(notify, db),
+      checkFiveNineEntry(),
     ];
     const result = { generatedAt: new Date().toISOString(), checks };
     cache = { at: Date.now(), result };

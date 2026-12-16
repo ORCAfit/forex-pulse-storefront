@@ -145,11 +145,16 @@ async function getPrices() {
   return data;
 }
 
-/** Mark open signals won/lost when the live price touches TP or SL. */
+/** Mark open signals won/lost when the live price touches TP or SL.
+ * Legacy hand-typed signals only: a three-target Five Nine Entry signal
+ * (tp1/tp2 set) is NEVER closed by price here — its take_profit column
+ * only mirrors TP1 for the old schema, and the owner closes it by hand
+ * (Mark won / Mark lost / Close) so its buyers get the closing email. */
 function evaluateSignals(db, prices) {
   const byPair = Object.fromEntries(prices.map((p) => [p.pair, p.price]));
   const open = db.listSignals('open');
   for (const s of open) {
+    if (s.tp1 != null && s.tp2 != null) continue;
     const price = byPair[s.pair];
     if (typeof price !== 'number') continue;
     let won = false;

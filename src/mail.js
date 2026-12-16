@@ -8,6 +8,23 @@
  */
 const nodemailer = require('nodemailer');
 const agent = require('./agent');
+const fiveNine = require('./five-nine-entry');
+
+const esc = (v) => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// Target rows shared by the unlock and closing emails: all three targets
+// for a Five Nine Entry signal (TP3 waiting for the 5-of-9 flip, or its
+// flipped price and broker time), the one take profit for a legacy signal.
+function targetRowsHtml(signal) {
+  if (!fiveNine.isThreeTp(signal)) {
+    return `<tr><td><b>Take profit</b></td><td>${esc(signal.take_profit)}</td></tr>`;
+  }
+  return `<tr><td><b>Take profit 1 (TP1)</b></td><td>${esc(signal.tp1)}</td></tr>
+        <tr><td><b>Take profit 2 (TP2)</b></td><td>${esc(signal.tp2)}</td></tr>
+        <tr><td><b>Take profit 3 (TP3)</b></td><td>${esc(fiveNine.tp3Label(signal))}</td></tr>`;
+}
 
 const BASE_URL = (process.env.BASE_URL || 'https://4xpulse.com').replace(/\/$/, '');
 
@@ -41,7 +58,7 @@ function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
         <tr><td><b>Pair</b></td><td>${signal.pair}</td></tr>
         <tr><td><b>Direction</b></td><td>${dir}</td></tr>
         <tr><td><b>Entry price</b></td><td>${signal.entry}</td></tr>
-        <tr><td><b>Take profit</b></td><td>${signal.take_profit}</td></tr>
+        ${targetRowsHtml(signal)}
         <tr><td><b>Stop loss</b></td><td>${signal.stop_loss}</td></tr>
         <tr><td><b>Posted</b></td><td>${posted} (New York)</td></tr>
       </table>
@@ -148,7 +165,55 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
   }
 }
 
-module.exports = { sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml, smtpConfigured: () => !!transporter() };
+// Closing email: sent only to a paid buyer of exactly this signal, when
+// the owner closes it by hand (won, lost or closed). It carries the
+// buyer's own unlocked levels — all three targets for a Five Nine Entry
+// signal, the one take profit for a legacy signal — and never goes to
+// anyone who did not pay for this signal. Same SMTP behaviour as the
+// other buyer emails: not configured returns cleanly so the caller can
+// keep the email pending in the Owner area instead of claiming it sent.
+function closingEmailHtml({ buyerName, signal, result }) {
+  const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
+  const word = result === 'won' ? 'Won' : result === 'lost' ? 'Lost' : 'Closed';
+  const closed = signal.closed_at
+    ? new Date(signal.closed_at).toLocaleString('en-US', { timeZone: 'America/New_York' }) : '';
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse — your ${esc(signal.pair)} signal is ${word.toLowerCase()}</h2>
+      <p>Hi ${esc(buyerName)},</p>
+      <p>The signal you purchased has been closed by Forex Pulse. Here is the result:</p>
+      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
+        <tr><td><b>Pair</b></td><td>${esc(signal.pair)}</td></tr>
+        <tr><td><b>Result</b></td><td>${word}</td></tr>
+        <tr><td><b>Direction</b></td><td>${dir}</td></tr>
+        <tr><td><b>Entry price</b></td><td>${esc(signal.entry)}</td></tr>
+        <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
+        ${targetRowsHtml(signal)}
+        <tr><td><b>Closed</b></td><td>${esc(closed)} (New York)</td></tr>
+      </table>
+      <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed, and past results never promise future ones. This is not financial advice.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendClosingEmail({ buyerName, buyerEmail, signal, result }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured' };
+  const word = result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'closed';
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: buyerEmail,
+      subject: `Forex Pulse — your ${signal.pair} signal is ${word}`,
+      html: closingEmailHtml({ buyerName, signal, result }),
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
+module.exports = { sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

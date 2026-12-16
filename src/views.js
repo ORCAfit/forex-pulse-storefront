@@ -19,6 +19,7 @@
 const { PAIRS, pipsFor } = require('./prices');
 const indicators = require('./indicators');
 const agent = require('./agent');
+const fiveNine = require('./five-nine-entry');
 
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -46,6 +47,24 @@ const fmtLogTime = (iso) => new Date(iso).toLocaleString('en-US', {
 
 // Two-letter code for a pair badge, from the base currency (EUR/USD -> EU).
 const pairCode = (pair) => pair.split('/')[0].slice(0, 2).toUpperCase();
+
+// Targets for a signal its buyer (or the owner) may see: all three for a
+// Five Nine Entry signal — TP3 waiting for the 5-of-9 flip, or its flipped
+// price and broker time — and the one take profit for a legacy signal.
+// NEVER used in a locked or public view.
+const targetSpans = (s) => (fiveNine.isThreeTp(s)
+  ? `<span>TP1 <b>${esc(s.tp1)}</b></span>
+      <span>TP2 <b>${esc(s.tp2)}</b></span>
+      <span>TP3 <b>${esc(fiveNine.tp3Label(s))}</b></span>`
+  : `<span>Take profit <b>${esc(s.take_profit)}</b></span>`);
+const targetRows = (s) => (fiveNine.isThreeTp(s)
+  ? `<tr><td><b>Take profit 1 (TP1)</b></td><td>${esc(s.tp1)}</td></tr>
+    <tr><td><b>Take profit 2 (TP2)</b></td><td>${esc(s.tp2)}</td></tr>
+    <tr><td><b>Take profit 3 (TP3)</b></td><td>${esc(fiveNine.tp3Label(s))}</td></tr>`
+  : `<tr><td><b>Take profit</b></td><td>${esc(s.take_profit)}</td></tr>`);
+const targetText = (s) => (fiveNine.isThreeTp(s)
+  ? `TP1 ${s.tp1}, TP2 ${s.tp2}, TP3 ${fiveNine.tp3Label(s)}`
+  : `TP ${s.take_profit}`);
 
 // --- Dashboard stat cards (counts from the real signals, never hardcoded) ---
 function statCards(signals) {
@@ -273,7 +292,7 @@ function signalCard(s, opts) {
   if (s.status === 'open' && unlocked) {
     body = `<div class="sig-levels">
       <span>Entry <b>${esc(s.entry)}</b></span>
-      <span>Take profit <b>${esc(s.take_profit)}</b></span>
+      ${targetSpans(s)}
       <span>Stop loss <b>${esc(s.stop_loss)}</b></span>
       <span>Live pips <b class="${livePips == null ? '' : livePips >= 0 ? 'up' : 'down'}">${livePips == null ? '—' : (livePips >= 0 ? '+' : '') + livePips}</b></span>
     </div>
@@ -636,13 +655,76 @@ function indicatorOrderRow(o) {
   </tr>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, notice, error }) {
+// --- Five Nine Entry drafts (Owner view only) ------------------------------
+// Drafts the MT4 indicator sent in. Private: nothing here is ever rendered
+// on a public page. Every field is shown so the owner can read the whole
+// record before deciding. Publishing keeps the site rule — D1 only, and
+// only a pair the public page already carries; a draft outside either
+// rule says plainly why it cannot be published instead of offering the
+// button.
+function fiveNineDraftsSection(drafts) {
+  const rows = (drafts || []).map((d) => {
+    const block = fiveNine.publishBlockReason(d);
+    const status = d.status === 'published' ? `Published${d.signal_id ? ` (signal #${d.signal_id})` : ''}`
+      : d.status === 'discarded' ? 'Discarded' : 'Draft';
+    const actions = d.status === 'draft'
+      ? `${block ? `<p class="fine"><b>Cannot publish:</b> ${esc(block)}</p>`
+          : `<form method="post" action="/owner/five-nine-entry/${d.id}/publish" style="display:inline"><button class="btn btn-small btn-gold">Publish signal</button></form>`}
+      <form method="post" action="/owner/five-nine-entry/${d.id}/discard" style="display:inline" onsubmit="return confirm('Discard this draft?')"><button class="btn btn-small">Discard</button></form>`
+      : '';
+    return `<div class="manual-send" style="margin-bottom:10px">
+      <p><b>${esc(d.pair)} ${esc(d.timeframe)} — ${esc(d.direction)}</b>${d.rank ? ` · Rank ${esc(d.rank)}` : ''} · <b>${esc(status)}</b></p>
+      <div class="sig-levels">
+        <span>Opening price <b>${esc(d.opening_price)}</b></span>
+        <span>Opening time <b>${esc(d.opening_time)} broker time</b></span>
+        <span>Stop loss <b>${esc(d.stop_loss)}</b></span>
+        <span>Renko dot <b>${esc(d.renko_dot)}</b></span>
+        <span>Renko dot time <b>${esc(d.renko_dot_time)} broker time</b></span>
+        <span>TP1 <b>${esc(d.tp1)}</b></span>
+        <span>TP2 <b>${esc(d.tp2)}</b></span>
+        <span>TP3 <b>${esc(fiveNine.tp3Label(d))}</b></span>
+      </div>
+      <p class="fine">Record ${esc(d.client_id)} · received ${fmtTime(d.created_at)} · last updated ${fmtTime(d.updated_at)} (New York)</p>
+      ${actions}
+    </div>`;
+  }).join('');
+  return `<section class="card">
+  <h2>Five Nine Entry drafts (${(drafts || []).filter((d) => d.status === 'draft').length} waiting)</h2>
+  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. Only a D1 draft for a pair already on the public page can be published; anything else is kept here for you to read and says why. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically.</p>
+  ${(drafts || []).length ? rows : '<p class="empty">No Five Nine Entry drafts yet.</p>'}
+</section>`;
+}
+
+// --- Closing emails (Owner view only) --------------------------------------
+// One row per paid buyer of a signal the owner closed by hand. A sent row
+// is never resent; a pending row (email not configured) or a failed row
+// stays here with its resend button until it really sends.
+function closingEmailsSection(rows) {
+  const body = (rows || []).map((c) => `<tr>
+    <td>${esc(c.signal_pair)} (signal #${c.signal_id})</td>
+    <td>${esc(c.result)}</td>
+    <td>${esc(c.buyer_name)}<br><span class="fine">${esc(c.buyer_email)}</span></td>
+    <td>${c.status === 'sent' ? 'Sent ✓'
+      : c.status === 'failed' ? `<span class="error">Failed${c.last_error ? `: ${esc(c.last_error)}` : ''}</span>`
+      : `<span class="error">Pending — not sent${c.last_error ? ` (${esc(c.last_error)})` : ''}</span>`}<br><span class="fine">${c.attempts} attempt${c.attempts === 1 ? '' : 's'}</span></td>
+    <td>${fmtTime(c.created_at)}</td>
+    <td>${c.status !== 'sent'
+      ? `<form method="post" action="/owner/closing-emails/${c.id}/resend"><button class="btn btn-small">Resend closing email</button></form>` : ''}</td>
+  </tr>`).join('');
+  return `<section class="card">
+  <h2>Closing emails</h2>
+  <p class="fine">When you mark a signal won, lost or closed, each paid buyer of that exact signal gets one closing email with the result and their levels. Nobody else is emailed, a sent email is never sent twice, and an email that could not send stays pending or failed here — never shown as sent — until you resend it.</p>
+  ${(rows || []).length ? `<table class="tbl"><thead><tr><th>Signal</th><th>Result</th><th>Buyer</th><th>Closing email</th><th>Closed</th><th></th></tr></thead><tbody>${body}</tbody></table>` : '<p class="empty">No closing emails yet.</p>'}
+</section>`;
+}
+
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, notice, error }) {
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
   const signalRow = (s, isOpen) => `<tr>
     <td>${esc(s.pair)}</td><td class="${s.direction === 'BUY' ? 'up' : 'down'}">${s.direction}</td>
-    <td>${esc(s.entry)}</td><td>${esc(s.take_profit)}</td><td>${esc(s.stop_loss)}</td>
+    <td>${esc(s.entry)}</td><td>${esc(targetText(s))}</td><td>${esc(s.stop_loss)}</td>
     <td>${s.status}</td><td>${fmtTime(s.created_at)}</td>
     <td>${isOpen ? `
       <form method="post" action="/owner/signals/${s.id}/close" style="display:inline"><button class="btn btn-small">Close</button></form>
@@ -657,7 +739,7 @@ function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, 
       : o.email_status === 'failed' ? `<span class="error">Failed: ${esc(o.email_error || '')}</span>`
       : 'Pending';
     const manual = (o.email_status === 'failed' || o.email_status === 'not_configured') && sig
-      ? `<div class="manual-send"><b>Send manually:</b> To ${esc(o.buyer_email)} — ${esc(sig.pair)} ${sig.direction}, entry ${esc(sig.entry)}, TP ${esc(sig.take_profit)}, SL ${esc(sig.stop_loss)}, posted ${fmtTime(sig.created_at)}.</div>` : '';
+      ? `<div class="manual-send"><b>Send manually:</b> To ${esc(o.buyer_email)} — ${esc(sig.pair)} ${sig.direction}, entry ${esc(sig.entry)}, ${esc(targetText(sig))}, SL ${esc(sig.stop_loss)}, posted ${fmtTime(sig.created_at)}.</div>` : '';
     return `<tr>
       <td>#${o.id}</td><td>${esc(o.signal_pair)} ${esc(o.signal_direction)}</td>
       <td>${esc(o.buyer_name)}<br><span class="fine">${esc(o.buyer_email)}</span></td>
@@ -681,6 +763,8 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
   ${storeHealth.checks.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.status === 'ok' ? '<span class="tag tag-won">OK</span>' : '<span class="tag tag-lost">Needs attention</span>'}</td><td>${esc(c.detail)}</td></tr>`).join('')}
   </tbody></table>` : '<p class="empty">Store health check unavailable — try reloading this page.</p>'}
 </section>
+
+${fiveNineDraftsSection(fiveNineDrafts)}
 
 <section class="card">
   <h2>Daily summary — ${esc((dailySummary || {}).dateLabel || '')}</h2>
@@ -778,6 +862,8 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
   ${orders.length ? `<table class="tbl"><thead><tr><th>Order</th><th>Signal</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Confirmation email</th><th>Placed</th><th></th></tr></thead><tbody>${orders.map(orderRow).join('')}</tbody></table>` : '<p class="empty">No orders yet.</p>'}
 </section>
 
+${closingEmailsSection(closingEmails)}
+
 <section class="card">
   <h2>Indicator orders</h2>
   ${(indicatorOrders || []).length ? `<table class="tbl"><thead><tr><th>Order</th><th>Product</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Download email</th><th>Placed</th><th></th></tr></thead><tbody>${(indicatorOrders || []).map(indicatorOrderRow).join('')}</tbody></table>` : '<p class="empty">No indicator orders yet.</p>'}
@@ -798,7 +884,7 @@ function successPage({ order, signal, emailSent, isFirstPurchase }) {
     <tr><td><b>Pair</b></td><td>${esc(signal.pair)}</td></tr>
     <tr><td><b>Direction</b></td><td>${dir}</td></tr>
     <tr><td><b>Entry price</b></td><td>${esc(signal.entry)}</td></tr>
-    <tr><td><b>Take profit</b></td><td>${esc(signal.take_profit)}</td></tr>
+    ${targetRows(signal)}
     <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
     <tr><td><b>Posted</b></td><td>${fmtTime(signal.created_at)}</td></tr>
   </tbody></table>
@@ -820,7 +906,7 @@ function unlockPage({ order, signal, isFirstPurchase }) {
     <tr><td><b>Pair</b></td><td>${esc(signal.pair)}</td></tr>
     <tr><td><b>Direction</b></td><td>${dir}</td></tr>
     <tr><td><b>Entry price</b></td><td>${esc(signal.entry)}</td></tr>
-    <tr><td><b>Take profit</b></td><td>${esc(signal.take_profit)}</td></tr>
+    ${targetRows(signal)}
     <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
     <tr><td><b>Posted</b></td><td>${fmtTime(signal.created_at)}</td></tr>
   </tbody></table>

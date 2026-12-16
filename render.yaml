@@ -31,6 +31,24 @@ services:
       # back to the browser's own speech voice.
       - key: ELEVENLABS_API_KEY
         sync: false
+      # 5 PM signal notices to Telegram + Discord (direction-free).
+      # Set by hand in the Render dashboard; the bot MUST be added as
+      # an admin of the Telegram channel or Telegram will refuse the
+      # post. Any channel left unset is simply skipped — a missing token
+      # can never break posting a signal or loading the site.
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHANNEL_ID
+        sync: false
+      - key: DISCORD_WEBHOOK_URL
+        sync: false
+      # Five Nine Entry Owner drafts: the MT4 indicator sends drafts to
+      # POST /api/five-nine-entry/records with this key in a header. Set
+      # by hand in the Render dashboard to the SAME long key (at least 24
+      # characters) entered in the indicator inputs; the value never
+      # lives in code. Unset or too short, the endpoint stays disabled.
+      - key: FIVE_NINE_ENTRY_INGEST_KEY
+        sync: false
       - key: OWNER_PASSCODE
         sync: false
       - key: SESSION_SECRET
