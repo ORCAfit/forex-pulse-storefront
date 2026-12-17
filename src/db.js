@@ -174,6 +174,36 @@ db.exec(`
     UNIQUE (signal_id, order_id)
   );
   CREATE INDEX IF NOT EXISTS idx_closing_emails_signal ON signal_closing_emails(signal_id);
+  -- TP3 close recommendation: one private control row per published
+  -- three-target signal, plus one email row per paid order. The control
+  -- row can be queued for the 5 PM posting-window recheck, held because
+  -- a same-pair replacement exists, ready to send, or cancelled when a
+  -- manual close supersedes it. It never closes the signal itself.
+  CREATE TABLE IF NOT EXISTS signal_tp3_recommendations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    signal_id INTEGER NOT NULL UNIQUE REFERENCES signals(id),
+    status TEXT NOT NULL CHECK (status IN ('queued','held','ready','cancelled')),
+    hold_reason TEXT,
+    recheck_at TEXT,
+    released_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS signal_tp3_recommendation_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recommendation_id INTEGER NOT NULL REFERENCES signal_tp3_recommendations(id),
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    order_id INTEGER NOT NULL REFERENCES orders(id),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sent_at TEXT,
+    UNIQUE (signal_id, order_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tp3_recommendations_status ON signal_tp3_recommendations(status, recheck_at);
+  CREATE INDEX IF NOT EXISTS idx_tp3_recommendation_emails_rec ON signal_tp3_recommendation_emails(recommendation_id);
 `);
 
 const nowIso = () => new Date().toISOString();
@@ -593,6 +623,85 @@ function setClosingEmailResult(id, status, error) {
   return getClosingEmail(id);
 }
 
+// --- TP3 close recommendations (Owner control; buyer email only) --------
+function getTp3Recommendation(id) {
+  return db.prepare('SELECT * FROM signal_tp3_recommendations WHERE id = ?').get(id) || null;
+}
+function getTp3RecommendationForSignal(signalId) {
+  return db.prepare('SELECT * FROM signal_tp3_recommendations WHERE signal_id = ?').get(signalId) || null;
+}
+function createTp3Recommendation(signalId, status, holdReason, recheckAt, now) {
+  const ts = (now || new Date()).toISOString();
+  db.prepare(`INSERT OR IGNORE INTO signal_tp3_recommendations
+    (signal_id, status, hold_reason, recheck_at, created_at, updated_at)
+    VALUES (?,?,?,?,?,?)`).run(signalId, status, holdReason || null, recheckAt || null, ts, ts);
+  return getTp3RecommendationForSignal(signalId);
+}
+function setTp3RecommendationStatus(id, status, holdReason, recheckAt, now) {
+  const ts = (now || new Date()).toISOString();
+  db.prepare(`UPDATE signal_tp3_recommendations SET status = ?, hold_reason = ?,
+    recheck_at = ?, released_at = CASE WHEN ? = 'ready' AND released_at IS NULL THEN ? ELSE released_at END,
+    updated_at = ? WHERE id = ?`)
+    .run(status, holdReason || null, recheckAt || null, status, ts, ts, id);
+  return getTp3Recommendation(id);
+}
+function listDueTp3Recommendations(now) {
+  return db.prepare(`SELECT * FROM signal_tp3_recommendations
+    WHERE status = 'queued' AND recheck_at IS NOT NULL AND recheck_at <= ? ORDER BY id`)
+    .all((now || new Date()).toISOString());
+}
+function listTp3Recommendations() {
+  return db.prepare(`SELECT r.*, s.pair AS signal_pair, s.direction AS signal_direction,
+      s.status AS signal_status
+    FROM signal_tp3_recommendations r JOIN signals s ON s.id = r.signal_id
+    ORDER BY r.created_at DESC, r.id DESC`).all();
+}
+function findSamePairReplacement(signal) {
+  if (!signal) return null;
+  const newer = db.prepare(`SELECT * FROM signals
+    WHERE pair = ? AND id > ? AND status = 'open' ORDER BY id LIMIT 1`)
+    .get(signal.pair, signal.id);
+  if (newer) return { type: 'signal', id: newer.id, pair: newer.pair, created_at: newer.created_at };
+  // A publishable replacement draft is D1, still unpublished, for this
+  // already-public pair, and touched after the old signal was published.
+  // Discarded, non-D1 and other-pair drafts never hold the email.
+  const draft = db.prepare(`SELECT * FROM five_nine_entry_drafts
+    WHERE pair = ? AND timeframe = 'D1' AND status = 'draft' AND updated_at > ?
+    ORDER BY updated_at DESC, id DESC LIMIT 1`)
+    .get(signal.pair.replace('/', ''), signal.created_at);
+  return draft ? { type: 'draft', id: draft.id, pair: signal.pair, created_at: draft.created_at } : null;
+}
+function syncTp3RecommendationEmails(recommendation, now) {
+  const ts = (now || new Date()).toISOString();
+  const paid = db.prepare("SELECT * FROM orders WHERE signal_id = ? AND status = 'paid' ORDER BY id")
+    .all(recommendation.signal_id);
+  for (const o of paid) {
+    db.prepare(`INSERT OR IGNORE INTO signal_tp3_recommendation_emails
+      (recommendation_id, signal_id, order_id, status, attempts, created_at, updated_at)
+      VALUES (?,?,?,'pending',0,?,?)`).run(recommendation.id, recommendation.signal_id, o.id, ts, ts);
+  }
+  return listTp3RecommendationEmails(recommendation.id);
+}
+function listTp3RecommendationEmails(recommendationId) {
+  return db.prepare('SELECT * FROM signal_tp3_recommendation_emails WHERE recommendation_id = ? ORDER BY id')
+    .all(recommendationId);
+}
+function listAllTp3RecommendationEmails() {
+  return db.prepare(`SELECT e.*, o.buyer_name, o.buyer_email
+    FROM signal_tp3_recommendation_emails e JOIN orders o ON o.id = e.order_id
+    ORDER BY e.recommendation_id DESC, e.id`).all();
+}
+function getTp3RecommendationEmail(id) {
+  return db.prepare('SELECT * FROM signal_tp3_recommendation_emails WHERE id = ?').get(id) || null;
+}
+function setTp3RecommendationEmailResult(id, status, error, now) {
+  const ts = (now || new Date()).toISOString();
+  db.prepare(`UPDATE signal_tp3_recommendation_emails SET status = ?, attempts = attempts + 1,
+    last_error = ?, updated_at = ?, sent_at = ? WHERE id = ?`)
+    .run(status, error || null, ts, status === 'sent' ? ts : null, id);
+  return getTp3RecommendationEmail(id);
+}
+
 module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
@@ -610,4 +719,9 @@ module.exports = {
   upsertFiveNineDraft, discardFiveNineDraft, publishFiveNineDraft,
   createClosingEmails, listClosingEmailsForSignal, getClosingEmail,
   listClosingEmails, setClosingEmailResult,
+  getTp3Recommendation, getTp3RecommendationForSignal, createTp3Recommendation,
+  setTp3RecommendationStatus, listDueTp3Recommendations, listTp3Recommendations,
+  findSamePairReplacement, syncTp3RecommendationEmails,
+  listTp3RecommendationEmails, listAllTp3RecommendationEmails,
+  getTp3RecommendationEmail, setTp3RecommendationEmailResult,
 };

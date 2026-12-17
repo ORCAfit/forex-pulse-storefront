@@ -14,16 +14,15 @@ const esc = (v) => String(v == null ? '' : v)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-// Target rows shared by the unlock and closing emails: all three targets
-// for a Five Nine Entry signal (TP3 waiting for the 5-of-9 flip, or its
-// flipped price and broker time), the one take profit for a legacy signal.
+// Target rows shared by the unlock and closing emails. Buyer mail shows
+// TP3 status only: no trigger, price, time or strategy detail.
 function targetRowsHtml(signal) {
   if (!fiveNine.isThreeTp(signal)) {
     return `<tr><td><b>Take profit</b></td><td>${esc(signal.take_profit)}</td></tr>`;
   }
   return `<tr><td><b>Take profit 1 (TP1)</b></td><td>${esc(signal.tp1)}</td></tr>
         <tr><td><b>Take profit 2 (TP2)</b></td><td>${esc(signal.tp2)}</td></tr>
-        <tr><td><b>Take profit 3 (TP3)</b></td><td>${esc(fiveNine.tp3Label(signal))}</td></tr>`;
+        <tr><td><b>Take profit 3 (TP3)</b></td><td>${esc(fiveNine.customerTp3Label(signal))}</td></tr>`;
 }
 
 const BASE_URL = (process.env.BASE_URL || 'https://4xpulse.com').replace(/\/$/, '');
@@ -213,7 +212,38 @@ async function sendClosingEmail({ buyerName, buyerEmail, signal, result }) {
   }
 }
 
-module.exports = { sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+// Generic TP3 close recommendation. Deliberately pair-only apart from
+// the buyer's own name: no direction, levels, trigger price/time,
+// indicator, settings or strategy explanation.
+function tp3RecommendationEmailHtml({ buyerName, signal }) {
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse — signal completed</h2>
+      <p>Hi ${esc(buyerName)},</p>
+      <p><b>${esc(signal.pair)} — signal completed. Close recommendation for any remaining position.</b></p>
+      <p>Please check your own account and manage your position promptly. Forex Pulse does not place or close trades for you.</p>
+      <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed, and past results never promise future ones. This is not financial advice.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendTp3RecommendationEmail({ buyerName, buyerEmail, signal }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured' };
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: buyerEmail,
+      subject: `Forex Pulse — ${signal.pair} signal completed`,
+      html: tp3RecommendationEmailHtml({ buyerName, signal }),
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

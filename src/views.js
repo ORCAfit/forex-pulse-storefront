@@ -48,19 +48,17 @@ const fmtLogTime = (iso) => new Date(iso).toLocaleString('en-US', {
 // Two-letter code for a pair badge, from the base currency (EUR/USD -> EU).
 const pairCode = (pair) => pair.split('/')[0].slice(0, 2).toUpperCase();
 
-// Targets for a signal its buyer (or the owner) may see: all three for a
-// Five Nine Entry signal — TP3 waiting for the 5-of-9 flip, or its flipped
-// price and broker time — and the one take profit for a legacy signal.
-// NEVER used in a locked or public view.
+// Buyer targets: TP3 status only, never its trigger, price or time.
+// Owner targetText below keeps the private detail. NEVER used locked.
 const targetSpans = (s) => (fiveNine.isThreeTp(s)
   ? `<span>TP1 <b>${esc(s.tp1)}</b></span>
       <span>TP2 <b>${esc(s.tp2)}</b></span>
-      <span>TP3 <b>${esc(fiveNine.tp3Label(s))}</b></span>`
+      <span>TP3 <b>${esc(fiveNine.customerTp3Label(s))}</b></span>`
   : `<span>Take profit <b>${esc(s.take_profit)}</b></span>`);
 const targetRows = (s) => (fiveNine.isThreeTp(s)
   ? `<tr><td><b>Take profit 1 (TP1)</b></td><td>${esc(s.tp1)}</td></tr>
     <tr><td><b>Take profit 2 (TP2)</b></td><td>${esc(s.tp2)}</td></tr>
-    <tr><td><b>Take profit 3 (TP3)</b></td><td>${esc(fiveNine.tp3Label(s))}</td></tr>`
+    <tr><td><b>Take profit 3 (TP3)</b></td><td>${esc(fiveNine.customerTp3Label(s))}</td></tr>`
   : `<tr><td><b>Take profit</b></td><td>${esc(s.take_profit)}</td></tr>`);
 const targetText = (s) => (fiveNine.isThreeTp(s)
   ? `TP1 ${s.tp1}, TP2 ${s.tp2}, TP3 ${fiveNine.tp3Label(s)}`
@@ -718,7 +716,29 @@ function closingEmailsSection(rows) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, notice, error }) {
+// --- TP3 close recommendations (Owner view only) --------------------------
+function tp3RecommendationsSection(rows, emails) {
+  const body = (rows || []).map((r) => {
+    const mine = (emails || []).filter((e) => e.recommendation_id === r.id);
+    const counts = ['sent','pending','failed'].map((x) => `${mine.filter((e) => e.status === x).length} ${x}`).join(' · ');
+    const emailRows = mine.map((e) => `<div class="fine">${esc(e.buyer_name)} (${esc(e.buyer_email)}): <b>${esc(e.status)}</b>${e.last_error ? ` — ${esc(e.last_error)}` : ''} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} ${r.status === 'ready' && e.status !== 'sent' ? `<form method="post" action="/owner/tp3-recommendation-emails/${e.id}/resend" style="display:inline"><button class="btn btn-small">Resend</button></form>` : ''}</div>`).join('');
+    return `<div class="manual-send" style="margin-bottom:10px">
+      <p><b>${esc(r.signal_pair)} (signal #${r.signal_id}) — ${esc(r.status.toUpperCase())}</b></p>
+      ${r.hold_reason ? `<p class="fine"><b>Owner only:</b> ${esc(r.hold_reason)}</p>` : ''}
+      ${r.recheck_at ? `<p class="fine">Recheck: ${fmtTime(r.recheck_at)} (New York)</p>` : ''}
+      <p class="fine">Buyer emails: ${mine.length ? counts : 'no paid buyers recorded yet'}</p>
+      ${emailRows}
+      ${(r.status === 'held' || r.status === 'queued') ? `<form method="post" action="/owner/tp3-recommendations/${r.id}/release"><button class="btn btn-small btn-gold">Release/send close recommendation</button></form>` : ''}
+    </div>`;
+  }).join('');
+  return `<section class="card">
+  <h2>TP3 close recommendations</h2>
+  <p class="fine">The Sender carries the TP3 event here; this site sends the generic close recommendation only to paid buyers of that exact signal. A same-pair replacement draft or newer open same-pair signal holds it here until you explicitly release it. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM. This never closes a signal or marks it won or lost — only you do that. Pending or failed email has NOT sent.</p>
+  ${(rows || []).length ? body : '<p class="empty">No TP3 close recommendations yet.</p>'}
+</section>`;
+}
+
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, notice, error }) {
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
@@ -861,6 +881,8 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
   <h2>Orders</h2>
   ${orders.length ? `<table class="tbl"><thead><tr><th>Order</th><th>Signal</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Confirmation email</th><th>Placed</th><th></th></tr></thead><tbody>${orders.map(orderRow).join('')}</tbody></table>` : '<p class="empty">No orders yet.</p>'}
 </section>
+
+${tp3RecommendationsSection(tp3Recommendations, tp3RecommendationEmails)}
 
 ${closingEmailsSection(closingEmails)}
 

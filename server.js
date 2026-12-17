@@ -24,6 +24,8 @@ const agent = require('./src/agent');
 const notify = require('./src/notify');
 const health = require('./src/health');
 const fiveNine = require('./src/five-nine-entry');
+const { createTp3RecommendationService } = require('./src/tp3-recommendation');
+const tp3Recommendations = createTp3RecommendationService({ db, mail });
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -99,13 +101,27 @@ app.post('/api/five-nine-entry/records', (req, res) => {
   if (!fiveNine.ingestKeyOk(req.headers['x-five-nine-entry-key'])) {
     return res.status(401).json({ ok: false, error: 'Unauthorized.' });
   }
-  return fiveNineJson(req, res, (err) => {
+  return fiveNineJson(req, res, async (err) => {
     if (err) return res.status(400).json({ ok: false, error: 'Invalid record.' });
     const record = fiveNine.validateRecord(req.body);
     if (!record) return res.status(400).json({ ok: false, error: 'Invalid record.' });
     try {
+      const before = db.getFiveNineDraftByClientId(record.client_id);
+      const beforeSignal = before && before.signal_id ? db.getSignal(before.signal_id) : null;
       const { draft, created } = db.upsertFiveNineDraft(record);
-      return res.status(created ? 201 : 200).json({ ok: true, status: draft.status });
+      let siteStatus = record.tp3_status === 'flipped' ? 'tp3_received' : 'draft_received';
+      if (draft.status === 'published' && draft.signal_id && record.tp3_status === 'flipped') {
+        // Transition and retries both enter the unique-row service; a
+        // retry returns the existing state and can never duplicate mail.
+        // A signal already completed before publication has no control
+        // row created by a later retry.
+        const existing = db.getTp3RecommendationForSignal(draft.signal_id);
+        if (existing || (beforeSignal && beforeSignal.tp3_status !== 'flipped')) {
+          const recommendation = await tp3Recommendations.handleSignal(draft.signal_id);
+          siteStatus = tp3Recommendations.acknowledgement(recommendation || existing);
+        }
+      }
+      return res.status(created ? 201 : 200).json({ ok: true, status: draft.status, site_status: siteStatus });
     } catch (e) {
       console.error('Five Nine Entry ingest failed to store a record.');
       return res.status(500).json({ ok: false, error: 'Unavailable.' });
@@ -741,6 +757,8 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     smtpConfigured: mail.smtpConfigured(),
     fiveNineDrafts: db.listFiveNineDrafts(),
     closingEmails: db.listClosingEmails(),
+    tp3Recommendations: db.listTp3Recommendations(),
+    tp3RecommendationEmails: db.listAllTp3RecommendationEmails(),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));
@@ -800,6 +818,7 @@ function manualClose(status) {
       return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} is already ${signal.status} — nothing changed and no email was resent.`));
     }
     db.setSignalStatus(signal.id, status);
+    tp3Recommendations.cancelForManualClose(signal.id);
     const rows = db.createClosingEmails(signal.id, status);
     let sent = 0;
     for (const row of rows) {
@@ -829,6 +848,25 @@ app.post('/owner/closing-emails/:id/resend', auth.requireOwner, async (req, res)
   const msg = after && after.status === 'sent'
     ? 'Closing email sent.'
     : `Closing email still ${after ? after.status : 'pending'} — it has NOT sent. Check the email settings, then resend.`;
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+
+
+app.post('/owner/tp3-recommendations/:id/release', auth.requireOwner, async (req, res) => {
+  const row = await tp3Recommendations.release(Number(req.params.id));
+  if (!row) return res.redirect('/owner?error=' + encodeURIComponent('TP3 close recommendation not found.'));
+  const msg = row.status === 'ready'
+    ? 'TP3 close recommendation released. Check its email rows: pending or failed has NOT sent.'
+    : `TP3 close recommendation is ${row.status} — no recommendation email was sent by this action.`;
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+app.post('/owner/tp3-recommendation-emails/:id/resend', auth.requireOwner, async (req, res) => {
+  const before = db.getTp3RecommendationEmail(Number(req.params.id));
+  if (!before) return res.redirect('/owner?error=' + encodeURIComponent('TP3 recommendation email not found.'));
+  if (before.status === 'sent') return res.redirect('/owner?notice=' + encodeURIComponent('That TP3 recommendation email was already sent — it was not sent again.'));
+  const after = await tp3Recommendations.resendEmail(before.id);
+  const msg = after && after.status === 'sent' ? 'TP3 recommendation email sent.'
+    : `TP3 recommendation email still ${after ? after.status : 'pending'} — it has NOT sent.`;
   return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 
@@ -919,6 +957,14 @@ app.post('/owner/alert-subscribers/:id/delete', auth.requireOwner, (req, res) =>
   db.deleteAlertSubscriber(Number(req.params.id));
   res.redirect('/owner');
 });
+
+// Posting-window queue: recheck each minute and once at startup. The
+// service itself decides what is due in America/New_York time.
+function processTp3Queue() {
+  tp3Recommendations.processDue().catch(() => console.error('TP3 recommendation queue failed.'));
+}
+processTp3Queue();
+setInterval(processTp3Queue, 60 * 1000).unref();
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 

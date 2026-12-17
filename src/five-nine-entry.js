@@ -158,8 +158,8 @@ function isThreeTp(signal) {
   return !!signal && signal.tp1 != null && signal.tp2 != null;
 }
 
-// TP3 in plain words for the Owner page, the buyer pages and the emails.
-// The time is the indicator's broker-time string, and says so.
+// TP3 in plain words for the Owner page only. The time is the
+// indicator's broker-time string, and says so.
 function tp3Label(row) {
   if (row && row.tp3_status === 'flipped') {
     return `Flipped at ${row.tp3_price} (${row.tp3_time} broker time)`;
@@ -167,7 +167,13 @@ function tp3Label(row) {
   return 'Waiting for the 5-of-9 flip';
 }
 
+// Buyer-facing TP3 words: status only. No trigger, price, time,
+// indicator or strategy detail ever leaves the Owner area.
+function customerTp3Label(row) {
+  return row && row.tp3_status === 'flipped' ? 'Completed' : 'Open';
+}
+
 module.exports = {
   INDICATOR_PAIRS, TIMEFRAMES, publicPair, ingestConfigured, ingestKeyOk,
-  validateRecord, publishBlockReason, isThreeTp, tp3Label,
+  validateRecord, publishBlockReason, isThreeTp, tp3Label, customerTp3Label,
 };
