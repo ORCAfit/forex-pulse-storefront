@@ -99,7 +99,11 @@ test('ingest: TP3 holds, bogus/partial floor generic 400, valid floor releases o
       renko_dot_time:'2026.12.01 00:00:00',tp1:0.658,tp2:0.666,tp3_status:'flipped',
       tp3_price:0.67,tp3_time:'2026.12.16 00:00:00',tp2_floor_reached:true,
       tp2_floor_price:0.666,tp2_floor_time:'2026.12.17 01:02:03'});
+    // 2026-12-17: discarded = deleted. Startup cleanup removed the row,
+    // and this later floor event is acked without resurrecting anything.
     assert.equal(r.status,200); assert.equal(r.body.status,'discarded');
+    assert.equal(r.body.site_status,'tp2_floor_received');
+    assert.equal(db.getFiveNineDraftByClientId('discarded-1'),null);
     assert.equal(db.db.prepare('SELECT COUNT(*) n FROM signal_tp3_recommendations').get().n,1);
     assert.doesNotMatch(log,/1\.116|tp2_floor/);
   } finally { child.kill(); }

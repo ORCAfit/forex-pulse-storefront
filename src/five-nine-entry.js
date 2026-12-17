@@ -35,8 +35,11 @@
  *   - published: ONLY a waiting TP3 may complete (draft and the linked
  *     signal together) — a resend can never silently rewrite the
  *     published direction, entry, stop loss, TP1, TP2 or completed TP3;
- *   - discarded: stays discarded (never resurrected silently); a TP3
- *     update is still accepted and recorded.
+ *   - discarded: deleted outright, no row kept (2026-12-17). A later
+ *     TP3-flip or TP2-floor event for an unknown client_id is
+ *     acknowledged (status "discarded", whitelisted received ack)
+ *     without storing anything — never a resurrected draft, signal
+ *     or email. Only a waiting-TP3 record can create a draft.
  */
 const crypto = require('crypto');
 const { PAIRS } = require('./prices');

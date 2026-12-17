@@ -659,20 +659,21 @@ function indicatorOrderRow(o) {
 // record before deciding. Publishing keeps the site rule — D1 only, and
 // only a pair the public page already carries; a draft outside either
 // rule says plainly why it cannot be published instead of offering the
-// button. Display only (2026-12-17): waiting drafts stay up front in
-// this same box; published and discarded records sit at the bottom of
-// the box under a closed history line the owner can open. Nothing is
-// deleted — a published record is still needed for its TP3 updates.
+// button. Owner's call (2026-12-17): waiting drafts stay up front in
+// this same box; published is the record, tucked at the bottom of the
+// box under a closed history line he can open, never deleted (TP3
+// still needs it). Discard deletes a draft for good — no discarded
+// pile is shown anywhere.
 function fiveNineDraftsSection(drafts) {
   const all = drafts || [];
   const row = (d) => {
     const block = fiveNine.publishBlockReason(d);
     const status = d.status === 'published' ? `Published${d.signal_id ? ` (signal #${d.signal_id})` : ''}`
-      : d.status === 'discarded' ? 'Discarded' : 'Draft';
+      : 'Draft';
     const actions = d.status === 'draft'
       ? `${block ? `<p class="fine"><b>Cannot publish:</b> ${esc(block)}</p>`
           : `<form method="post" action="/owner/five-nine-entry/${d.id}/publish" style="display:inline"><button class="btn btn-small btn-gold">Publish signal</button></form>`}
-      <form method="post" action="/owner/five-nine-entry/${d.id}/discard" style="display:inline" onsubmit="return confirm('Discard this draft?')"><button class="btn btn-small">Discard</button></form>`
+      <form method="post" action="/owner/five-nine-entry/${d.id}/discard" style="display:inline" onsubmit="return confirm('Discard this draft? It will be deleted for good.')"><button class="btn btn-small">Discard</button></form>`
       : '';
     return `<div class="manual-send" style="margin-bottom:10px">
       <p><b>${esc(d.pair)} ${esc(d.timeframe)} — ${esc(d.direction)}</b>${d.rank ? ` · Rank ${esc(d.rank)}` : ''} · <b>${esc(status)}</b></p>
@@ -691,17 +692,17 @@ function fiveNineDraftsSection(drafts) {
     </div>`;
   };
   const waiting = all.filter((d) => d.status === 'draft');
-  const history = all.filter((d) => d.status !== 'draft');
-  const body = !all.length
+  const history = all.filter((d) => d.status === 'published');
+  const body = !(waiting.length + history.length)
     ? '<p class="empty">No Five Nine Entry drafts yet.</p>'
     : `${waiting.length ? waiting.map(row).join('') : '<p class="empty">No drafts waiting.</p>'}
   ${history.length ? `<details>
-    <summary style="cursor:pointer;font-weight:700">Draft history (${history.length}) — published and discarded, tap to open</summary>
+    <summary style="cursor:pointer;font-weight:700">Published history (${history.length}) — tap to open</summary>
     ${history.map(row).join('')}
   </details>` : ''}`;
   return `<section class="card">
   <h2>Five Nine Entry drafts (${waiting.length} waiting)</h2>
-  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically.</p>
+  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically. Discard deletes a draft for good; published records stay under Published history at the bottom of this box.</p>
   ${body}
 </section>`;
 }

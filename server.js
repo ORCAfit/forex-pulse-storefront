@@ -115,9 +115,15 @@ app.post('/api/five-nine-entry/records', (req, res) => {
           !fiveNine.tp2FloorValidForSignal(beforeSignal, record)) {
         return res.status(400).json({ ok: false, error: 'Invalid record.' });
       }
-      const { draft, created } = db.upsertFiveNineDraft(record);
+      const { draft, created, ignored } = db.upsertFiveNineDraft(record);
       let siteStatus = record.tp2_floor_reached ? 'tp2_floor_received'
         : record.tp3_status === 'flipped' ? 'tp3_received' : 'draft_received';
+      if (ignored) {
+        // Later TP3/floor event for a deleted or unknown record: nothing
+        // stored, no draft/signal/email. The whitelisted received ack lets
+        // the Sender mark it sent instead of retrying forever.
+        return res.status(200).json({ ok: true, status: 'discarded', site_status: siteStatus });
+      }
       if (draft.status === 'published' && draft.signal_id && record.tp3_status === 'flipped') {
         // Transition and retries both enter the unique-row service; a
         // retry returns the existing state and can never duplicate mail.
@@ -929,10 +935,10 @@ app.post('/owner/five-nine-entry/:id/publish', auth.requireOwner, (req, res) => 
 });
 
 app.post('/owner/five-nine-entry/:id/discard', auth.requireOwner, (req, res) => {
-  const draft = db.discardFiveNineDraft(Number(req.params.id));
-  if (!draft) return res.redirect('/owner?error=' + encodeURIComponent('Draft not found.'));
-  const msg = draft.status === 'discarded'
-    ? 'Draft discarded. It stays in the list and cannot be published.'
+  const out = db.discardFiveNineDraft(Number(req.params.id));
+  if (!out) return res.redirect('/owner?error=' + encodeURIComponent('Draft not found.'));
+  const msg = out.deleted
+    ? 'Draft discarded and deleted for good.'
     : 'Only a waiting draft can be discarded — nothing changed.';
   return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });

@@ -250,6 +250,12 @@ db.exec(`
   }
 }
 
+// Discarded = totally deleted (owner's call, 2026-12-17): published is
+// the record, so no discarded pile is kept. This startup cleanup removes
+// any discarded rows an older database still holds; waiting and published
+// rows are never touched here.
+db.exec("DELETE FROM five_nine_entry_drafts WHERE status = 'discarded'");
+
 const nowIso = () => new Date().toISOString();
 
 function createSignal({ pair, direction, entry, takeProfit, stopLoss }) {
@@ -546,12 +552,17 @@ function mergedTp3(existing, record) {
  *   - published: ONLY a waiting TP3 may complete, on the draft and the
  *     linked signal together. The published direction, entry, stop loss,
  *     TP1, TP2 and completed TP3 are kept exactly, whatever a resend says;
- *   - discarded: stays discarded, never resurrected; the TP3 record is
- *     still accepted and stored.
+ *   - discarded rows do not exist (discard deletes outright), so a later
+ *     TP3-flip or TP2-floor event for an unknown client_id is acknowledged
+ *     without storing anything — it can never resurrect a visible draft,
+ *     signal or email. Only a waiting-TP3 record can create a draft.
  */
 function upsertFiveNineDraft(record) {
   const ts = nowIso();
   const existing = getFiveNineDraftByClientId(record.client_id);
+  if (!existing && (record.tp3_status === 'flipped' || record.tp2_floor_reached)) {
+    return { draft: null, created: false, ignored: true };
+  }
   if (!existing) {
     const r = db.prepare(`INSERT INTO five_nine_entry_drafts
       (client_id, pair, timeframe, direction, rank, opening_price, opening_time,
@@ -588,11 +599,13 @@ function upsertFiveNineDraft(record) {
 }
 
 function discardFiveNineDraft(id) {
-  // Only a draft can be discarded — a published signal is closed from the
-  // signals list, never unpublished from here.
-  db.prepare("UPDATE five_nine_entry_drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND status = 'draft'")
-    .run(nowIso(), id);
-  return getFiveNineDraft(id);
+  // Discard deletes the row outright (2026-12-17) — no discarded pile.
+  // Only a waiting draft can be discarded; a published record is never
+  // deleted from here (its TP3 updates still need it).
+  const before = getFiveNineDraft(id);
+  if (!before) return null;
+  const r = db.prepare("DELETE FROM five_nine_entry_drafts WHERE id = ? AND status = 'draft'").run(id);
+  return { draft: before, deleted: r.changes > 0 };
 }
 
 /**
