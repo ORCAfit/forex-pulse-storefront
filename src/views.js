@@ -659,9 +659,13 @@ function indicatorOrderRow(o) {
 // record before deciding. Publishing keeps the site rule — D1 only, and
 // only a pair the public page already carries; a draft outside either
 // rule says plainly why it cannot be published instead of offering the
-// button.
+// button. Display only (2026-12-17): waiting drafts stay up front in
+// this same box; published and discarded records sit at the bottom of
+// the box under a closed history line the owner can open. Nothing is
+// deleted — a published record is still needed for its TP3 updates.
 function fiveNineDraftsSection(drafts) {
-  const rows = (drafts || []).map((d) => {
+  const all = drafts || [];
+  const row = (d) => {
     const block = fiveNine.publishBlockReason(d);
     const status = d.status === 'published' ? `Published${d.signal_id ? ` (signal #${d.signal_id})` : ''}`
       : d.status === 'discarded' ? 'Discarded' : 'Draft';
@@ -685,11 +689,20 @@ function fiveNineDraftsSection(drafts) {
       <p class="fine">Record ${esc(d.client_id)} · received ${fmtTime(d.created_at)} · last updated ${fmtTime(d.updated_at)} (New York)</p>
       ${actions}
     </div>`;
-  }).join('');
+  };
+  const waiting = all.filter((d) => d.status === 'draft');
+  const history = all.filter((d) => d.status !== 'draft');
+  const body = !all.length
+    ? '<p class="empty">No Five Nine Entry drafts yet.</p>'
+    : `${waiting.length ? waiting.map(row).join('') : '<p class="empty">No drafts waiting.</p>'}
+  ${history.length ? `<details>
+    <summary style="cursor:pointer;font-weight:700">Draft history (${history.length}) — published and discarded, tap to open</summary>
+    ${history.map(row).join('')}
+  </details>` : ''}`;
   return `<section class="card">
-  <h2>Five Nine Entry drafts (${(drafts || []).filter((d) => d.status === 'draft').length} waiting)</h2>
+  <h2>Five Nine Entry drafts (${waiting.length} waiting)</h2>
   <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically.</p>
-  ${(drafts || []).length ? rows : '<p class="empty">No Five Nine Entry drafts yet.</p>'}
+  ${body}
 </section>`;
 }
 
