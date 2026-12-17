@@ -185,6 +185,10 @@ db.exec(`
     status TEXT NOT NULL CHECK (status IN ('queued','held','ready','cancelled')),
     hold_reason TEXT,
     recheck_at TEXT,
+    tp2_floor_reached INTEGER NOT NULL DEFAULT 0,
+    tp2_floor_price REAL,
+    tp2_floor_time TEXT,
+    release_reason TEXT,
     released_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -205,6 +209,21 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tp3_recommendations_status ON signal_tp3_recommendations(status, recheck_at);
   CREATE INDEX IF NOT EXISTS idx_tp3_recommendation_emails_rec ON signal_tp3_recommendation_emails(recommendation_id);
 `);
+
+// TP2-floor migration for databases created before the floor existed.
+// Nullable/defaulted columns preserve every recommendation already held,
+// queued, ready or cancelled; their stored recheck time remains the
+// next-cycle fallback after a restart.
+{
+  const cols = db.prepare('PRAGMA table_info(signal_tp3_recommendations)').all().map((c) => c.name);
+  const add = {
+    tp2_floor_reached: 'INTEGER NOT NULL DEFAULT 0', tp2_floor_price: 'REAL',
+    tp2_floor_time: 'TEXT', release_reason: 'TEXT',
+  };
+  for (const [name, type] of Object.entries(add)) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE signal_tp3_recommendations ADD COLUMN ${name} ${type}`);
+  }
+}
 
 const nowIso = () => new Date().toISOString();
 
@@ -483,9 +502,12 @@ function listFiveNineDrafts() {
 }
 
 // TP3 only ever moves forward: a waiting record never un-flips a flipped
-// TP3. A flipped resend carries the latest flipped price and time.
+// TP3. Once published (or on a TP2-floor event) a completed TP3 is also
+// immutable, so a resend cannot rewrite a published level to arm or
+// trigger the floor.
 function mergedTp3(existing, record) {
-  if (existing.tp3_status === 'flipped' && record.tp3_status !== 'flipped') {
+  if (existing.tp3_status === 'flipped' &&
+      (record.tp3_status !== 'flipped' || existing.status === 'published' || record.tp2_floor_reached)) {
     return { tp3_status: existing.tp3_status, tp3_price: existing.tp3_price, tp3_time: existing.tp3_time };
   }
   return { tp3_status: record.tp3_status, tp3_price: record.tp3_price, tp3_time: record.tp3_time };
@@ -496,9 +518,9 @@ function mergedTp3(existing, record) {
  *   - new client_id: a fresh draft;
  *   - still a draft: the latest snapshot replaces the fields (TP3 never
  *     goes backwards) — the owner reads it before anything is published;
- *   - published: ONLY the TP3 fields may move, on the draft and the
+ *   - published: ONLY a waiting TP3 may complete, on the draft and the
  *     linked signal together. The published direction, entry, stop loss,
- *     TP1 and TP2 are kept exactly as published, whatever a resend says;
+ *     TP1, TP2 and completed TP3 are kept exactly, whatever a resend says;
  *   - discarded: stays discarded, never resurrected; the TP3 record is
  *     still accepted and stored.
  */
@@ -637,22 +659,34 @@ function createTp3Recommendation(signalId, status, holdReason, recheckAt, now) {
     VALUES (?,?,?,?,?,?)`).run(signalId, status, holdReason || null, recheckAt || null, ts, ts);
   return getTp3RecommendationForSignal(signalId);
 }
-function setTp3RecommendationStatus(id, status, holdReason, recheckAt, now) {
+function setTp3RecommendationStatus(id, status, holdReason, recheckAt, now, releaseReason) {
   const ts = (now || new Date()).toISOString();
   db.prepare(`UPDATE signal_tp3_recommendations SET status = ?, hold_reason = ?,
-    recheck_at = ?, released_at = CASE WHEN ? = 'ready' AND released_at IS NULL THEN ? ELSE released_at END,
+    recheck_at = ?, release_reason = CASE WHEN ? IS NOT NULL THEN ? ELSE release_reason END,
+    released_at = CASE WHEN ? = 'ready' AND released_at IS NULL THEN ? ELSE released_at END,
     updated_at = ? WHERE id = ?`)
-    .run(status, holdReason || null, recheckAt || null, status, ts, ts, id);
+    .run(status, holdReason || null, recheckAt || null, releaseReason || null,
+      releaseReason || null, status, ts, ts, id);
+  return getTp3Recommendation(id);
+}
+function recordTp2Floor(id, price, time, now) {
+  const ts = (now || new Date()).toISOString();
+  // First valid reach wins: Sender retries can neither move the stored
+  // private floor fact nor duplicate a release or an email.
+  db.prepare(`UPDATE signal_tp3_recommendations SET tp2_floor_reached = 1,
+    tp2_floor_price = ?, tp2_floor_time = ?, updated_at = ?
+    WHERE id = ? AND tp2_floor_reached = 0`).run(price, time, ts, id);
   return getTp3Recommendation(id);
 }
 function listDueTp3Recommendations(now) {
   return db.prepare(`SELECT * FROM signal_tp3_recommendations
-    WHERE status = 'queued' AND recheck_at IS NOT NULL AND recheck_at <= ? ORDER BY id`)
+    WHERE status IN ('queued','held') AND recheck_at IS NOT NULL AND recheck_at <= ? ORDER BY id`)
     .all((now || new Date()).toISOString());
 }
 function listTp3Recommendations() {
   return db.prepare(`SELECT r.*, s.pair AS signal_pair, s.direction AS signal_direction,
-      s.status AS signal_status
+      s.status AS signal_status, s.tp2 AS signal_tp2,
+      s.tp3_status AS signal_tp3_status, s.tp3_price AS signal_tp3_price
     FROM signal_tp3_recommendations r JOIN signals s ON s.id = r.signal_id
     ORDER BY r.created_at DESC, r.id DESC`).all();
 }
@@ -720,7 +754,7 @@ module.exports = {
   createClosingEmails, listClosingEmailsForSignal, getClosingEmail,
   listClosingEmails, setClosingEmailResult,
   getTp3Recommendation, getTp3RecommendationForSignal, createTp3Recommendation,
-  setTp3RecommendationStatus, listDueTp3Recommendations, listTp3Recommendations,
+  setTp3RecommendationStatus, recordTp2Floor, listDueTp3Recommendations, listTp3Recommendations,
   findSamePairReplacement, syncTp3RecommendationEmails,
   listTp3RecommendationEmails, listAllTp3RecommendationEmails,
   getTp3RecommendationEmail, setTp3RecommendationEmailResult,

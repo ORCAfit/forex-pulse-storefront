@@ -722,18 +722,26 @@ function tp3RecommendationsSection(rows, emails) {
     const mine = (emails || []).filter((e) => e.recommendation_id === r.id);
     const counts = ['sent','pending','failed'].map((x) => `${mine.filter((e) => e.status === x).length} ${x}`).join(' · ');
     const emailRows = mine.map((e) => `<div class="fine">${esc(e.buyer_name)} (${esc(e.buyer_email)}): <b>${esc(e.status)}</b>${e.last_error ? ` — ${esc(e.last_error)}` : ''} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} ${r.status === 'ready' && e.status !== 'sent' ? `<form method="post" action="/owner/tp3-recommendation-emails/${e.id}/resend" style="display:inline"><button class="btn btn-small">Resend</button></form>` : ''}</div>`).join('');
+    const floorState = r.tp2_floor_reached
+      ? `reached at ${esc(r.tp2_floor_price)} (${esc(r.tp2_floor_time)} broker time)`
+      : fiveNine.tp2FloorArmed(r.signal_direction, r.signal_tp2, r.signal_tp3_price)
+        ? `armed at TP2 ${esc(r.signal_tp2)}`
+        : 'not armed (TP3 at or before TP2; next-cycle fallback only if held)';
+    const releaseWords = { tp2_floor: 'TP2 floor', next_cycle: 'next D1 posting cycle', no_replacement: 'no same-pair replacement', manual_emergency: 'emergency manual release' }[r.release_reason];
     return `<div class="manual-send" style="margin-bottom:10px">
       <p><b>${esc(r.signal_pair)} (signal #${r.signal_id}) — ${esc(r.status.toUpperCase())}</b></p>
       ${r.hold_reason ? `<p class="fine"><b>Owner only:</b> ${esc(r.hold_reason)}</p>` : ''}
-      ${r.recheck_at ? `<p class="fine">Recheck: ${fmtTime(r.recheck_at)} (New York)</p>` : ''}
+      ${r.recheck_at ? `<p class="fine">${r.status === 'held' ? 'Auto-release, next cycle at the latest (earlier on a valid TP2 floor if armed)' : 'Recheck'}: ${fmtTime(r.recheck_at)} (New York)</p>` : ''}
+      <p class="fine"><b>Owner only — TP2 floor:</b> ${floorState}</p>
+      ${releaseWords ? `<p class="fine"><b>Owner only — released by:</b> ${esc(releaseWords)}</p>` : ''}
       <p class="fine">Buyer emails: ${mine.length ? counts : 'no paid buyers recorded yet'}</p>
       ${emailRows}
-      ${(r.status === 'held' || r.status === 'queued') ? `<form method="post" action="/owner/tp3-recommendations/${r.id}/release"><button class="btn btn-small btn-gold">Release/send close recommendation</button></form>` : ''}
+      ${(r.status === 'held' || r.status === 'queued') ? `<form method="post" action="/owner/tp3-recommendations/${r.id}/release"><button class="btn btn-small btn-gold">Emergency release/send now</button></form>` : ''}
     </div>`;
   }).join('');
   return `<section class="card">
   <h2>TP3 close recommendations</h2>
-  <p class="fine">The Sender carries the TP3 event here; this site sends the generic close recommendation only to paid buyers of that exact signal. A same-pair replacement draft or newer open same-pair signal holds it here until you explicitly release it. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM. This never closes a signal or marks it won or lost — only you do that. Pending or failed email has NOT sent.</p>
+  <p class="fine">The Sender carries the TP3 event here; this site sends the generic close recommendation only to paid buyers of that exact signal. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 5:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. This never closes a signal or marks it won or lost — only you do that. Pending or failed email has NOT sent.</p>
   ${(rows || []).length ? body : '<p class="empty">No TP3 close recommendations yet.</p>'}
 </section>`;
 }

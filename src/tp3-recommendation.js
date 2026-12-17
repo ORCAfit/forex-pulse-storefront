@@ -8,11 +8,18 @@
  *
  * Same-pair replacement hold: a newer open same-pair signal, or an
  * unpublished publishable same-pair D1 draft touched after the old
- * signal was published, holds the email in Owner until Demetrius
- * explicitly releases it. Sunday-Thursday 4:30-6:00 PM New York is the
+ * signal was published, holds the email in Owner until whichever comes
+ * first: a valid MT4 TP2-floor event (armed only when TP3 finished
+ * beyond TP2 in the profit direction) or the next D1 posting cycle.
+ * TP3 at/before TP2 has the next-cycle fallback only. No Owner
+ * involvement is required. Sunday-Thursday 4:30-6:00 PM New York is the
  * practical posting window around the 5 PM post: if TP3 arrives then
  * and no replacement is visible yet, it is queued and rechecked at
- * 6:00 PM. Outside that window there is no extra delay.
+ * 6:00 PM; a floor reached while queued is stored privately and never
+ * sends early, then releases at that recheck if a replacement exists.
+ * Outside that window there is no extra delay. The site has no Bid/Ask
+ * feed suitable for this watch, so MT4 watches price and sends the event;
+ * the site rechecks it against the published signal before releasing.
  */
 const fiveNine = require('./five-nine-entry');
 
@@ -55,6 +62,24 @@ function postingWindowRecheck(now) {
   return newYorkTimeToUtc(p.year, p.month, p.day, 18, 0);
 }
 
+// Exact automatic release: the first Sunday-Thursday 5:00 PM
+// America/New_York posting moment at least 12 hours after the hold.
+// The 12-hour floor prevents release at the same posting moment that
+// created the leak risk. Stored in SQLite, so restart-safe.
+function nextCycleRelease(now) {
+  const p = newYorkParts(now);
+  for (let add = 0; add < 10; add++) {
+    // Calendar-date arithmetic, not +24 hours: a 23-hour spring-forward
+    // day must not skip a Sunday posting date.
+    const date = new Date(Date.UTC(p.year, p.month - 1, p.day + add));
+    if (date.getUTCDay() > 4) continue; // Sunday (0) through Thursday (4)
+    const candidate = newYorkTimeToUtc(
+      date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), 17, 0);
+    if (candidate.getTime() - now.getTime() >= 12 * 3600000) return candidate;
+  }
+  return null;
+}
+
 function holdReason(replacement) {
   return replacement.type === 'signal'
     ? `Same-pair replacement hold: newer open ${replacement.pair} signal #${replacement.id} exists.`
@@ -62,6 +87,21 @@ function holdReason(replacement) {
 }
 
 function createTp3RecommendationService({ db, mail }) {
+  const cancelledReason = 'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.';
+  function storedFloorValid(recommendation, signal) {
+    return !!recommendation.tp2_floor_reached &&
+      fiveNine.tp2FloorPriceValid(signal.direction, signal.tp2, signal.tp3_price,
+        recommendation.tp2_floor_price) &&
+      fiveNine.validTimeString(recommendation.tp2_floor_time);
+  }
+  async function releaseReady(recommendation, now, reason) {
+    const signal = db.getSignal(recommendation.signal_id);
+    if (!signal || signal.status !== 'open') {
+      return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
+    }
+    const ready = db.setTp3RecommendationStatus(recommendation.id, 'ready', null, null, now, reason);
+    return sendReady(ready, now);
+  }
   async function attemptEmail(row, now) {
     if (!row || row.status === 'sent') return row;
     const recommendation = db.getTp3Recommendation(row.recommendation_id);
@@ -93,39 +133,65 @@ function createTp3RecommendationService({ db, mail }) {
   async function decide(recommendation, now, allowQueue) {
     const signal = db.getSignal(recommendation.signal_id);
     if (!signal || signal.status !== 'open') {
-      return db.setTp3RecommendationStatus(recommendation.id, 'cancelled',
-        'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
+      return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
     }
     const replacement = db.findSamePairReplacement(signal);
     if (replacement) {
-      return db.setTp3RecommendationStatus(recommendation.id, 'held', holdReason(replacement), null, now);
+      // Initial decision with a known replacement, or the 6 PM recheck:
+      // an already-reached valid floor releases now. A floor that arrived
+      // while queued reaches this point only at the recheck.
+      if (storedFloorValid(recommendation, signal)) {
+        return releaseReady(recommendation, now, 'tp2_floor');
+      }
+      return db.setTp3RecommendationStatus(recommendation.id, 'held', holdReason(replacement), nextCycleRelease(now).toISOString(), now);
     }
     const recheck = allowQueue ? postingWindowRecheck(now) : null;
     if (recheck) {
       return db.setTp3RecommendationStatus(recommendation.id, 'queued',
         'Queued for the 6:00 PM New York posting-window recheck.', recheck.toISOString(), now);
     }
-    const ready = db.setTp3RecommendationStatus(recommendation.id, 'ready', null, null, now);
-    return sendReady(ready, now);
+    return releaseReady(recommendation, now, 'no_replacement');
   }
 
   // Called only for a published, open, three-target signal whose TP3 has
-  // just completed. Unique signal/order rows make Sender retries safe.
-  async function handleSignal(signalId, now = new Date()) {
+  // just completed, and again for Sender retries / the optional TP2-floor
+  // event. Unique signal/order rows and first-reach floor storage make
+  // retries safe. A floor is accepted here only if it is valid against
+  // the published signal's direction, TP2 and completed TP3.
+  async function handleSignal(signalId, now = new Date(), floor = null) {
     const signal = db.getSignal(signalId);
-    if (!signal || signal.status !== 'open' || !fiveNine.isThreeTp(signal) ||
-        signal.tp3_status !== 'flipped') return null;
+    if (!signal || !fiveNine.isThreeTp(signal) || signal.tp3_status !== 'flipped') return null;
     let recommendation = db.getTp3RecommendationForSignal(signal.id);
+    if (signal.status !== 'open') {
+      if (recommendation && (recommendation.status === 'queued' || recommendation.status === 'held')) {
+        return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
+      }
+      return recommendation;
+    }
+    const validFloor = floor && fiveNine.tp2FloorPriceValid(
+      signal.direction, signal.tp2, signal.tp3_price, floor.price) &&
+      fiveNine.validTimeString(floor.time) ? floor : null;
     if (!recommendation) {
       recommendation = db.createTp3Recommendation(signal.id, 'queued', null, null, now);
+      if (validFloor) recommendation = db.recordTp2Floor(recommendation.id, validFloor.price, validFloor.time, now);
       return decide(recommendation, now, true);
+    }
+    if (validFloor) {
+      recommendation = db.recordTp2Floor(recommendation.id, validFloor.price, validFloor.time, now);
+      // Held means the replacement is already known, so the floor wins
+      // over the stored next-cycle time. Queued deliberately stays queued
+      // until its 6 PM recheck. Ready/cancelled are deduped unchanged.
+      if (recommendation.status === 'held') return releaseReady(recommendation, now, 'tp2_floor');
     }
     return recommendation;
   }
 
   async function processDue(now = new Date()) {
     const out = [];
-    for (const row of db.listDueTp3Recommendations(now)) out.push(await decide(row, now, false));
+    for (const row of db.listDueTp3Recommendations(now)) {
+      if (row.status === 'held') out.push(await releaseReady(row, now, 'next_cycle'));
+      else out.push(await decide(row, now, false));
+    }
     return out;
   }
 
@@ -138,8 +204,7 @@ function createTp3RecommendationService({ db, mail }) {
         'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
     }
     if (recommendation.status !== 'held' && recommendation.status !== 'queued') return recommendation;
-    const ready = db.setTp3RecommendationStatus(id, 'ready', null, null, now);
-    return sendReady(ready, now);
+    return releaseReady(recommendation, now, 'manual_emergency');
   }
 
   async function resendEmail(id, now = new Date()) {
@@ -158,19 +223,20 @@ function createTp3RecommendationService({ db, mail }) {
     return row;
   }
 
-  function acknowledgement(recommendation) {
-    if (!recommendation) return 'tp3_received';
-    if (recommendation.status === 'queued') return 'tp3_queued';
-    if (recommendation.status === 'held') return 'tp3_held';
-    if (recommendation.status === 'cancelled') return 'tp3_cancelled';
+  function acknowledgement(recommendation, floorEvent = false) {
+    const prefix = floorEvent ? 'tp2_floor' : 'tp3';
+    if (!recommendation) return `${prefix}_received`;
+    if (recommendation.status === 'queued') return `${prefix}_queued`;
+    if (recommendation.status === 'held') return `${prefix}_held`;
+    if (recommendation.status === 'cancelled') return `${prefix}_cancelled`;
     const rows = db.listTp3RecommendationEmails(recommendation.id);
-    if (!rows.length) return 'tp3_no_buyers';
-    if (rows.some((r) => r.status === 'failed')) return 'tp3_email_failed';
-    if (rows.some((r) => r.status === 'pending')) return 'tp3_email_pending';
-    return 'tp3_email_sent';
+    if (!rows.length) return `${prefix}_no_buyers`;
+    if (rows.some((r) => r.status === 'failed')) return `${prefix}_email_failed`;
+    if (rows.some((r) => r.status === 'pending')) return `${prefix}_email_pending`;
+    return `${prefix}_email_sent`;
   }
 
   return { handleSignal, processDue, release, resendEmail, cancelForManualClose, acknowledgement };
 }
 
-module.exports = { createTp3RecommendationService, postingWindowRecheck, newYorkParts };
+module.exports = { createTp3RecommendationService, postingWindowRecheck, nextCycleRelease, newYorkParts };

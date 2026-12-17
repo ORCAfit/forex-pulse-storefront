@@ -108,8 +108,16 @@ app.post('/api/five-nine-entry/records', (req, res) => {
     try {
       const before = db.getFiveNineDraftByClientId(record.client_id);
       const beforeSignal = before && before.signal_id ? db.getSignal(before.signal_id) : null;
+      // A floor event for a published record must also be valid against
+      // the published signal itself, checked BEFORE any upsert: claimed
+      // resend levels cannot arm/trigger it or rewrite the signal.
+      if (record.tp2_floor_reached && before && before.status === 'published' &&
+          !fiveNine.tp2FloorValidForSignal(beforeSignal, record)) {
+        return res.status(400).json({ ok: false, error: 'Invalid record.' });
+      }
       const { draft, created } = db.upsertFiveNineDraft(record);
-      let siteStatus = record.tp3_status === 'flipped' ? 'tp3_received' : 'draft_received';
+      let siteStatus = record.tp2_floor_reached ? 'tp2_floor_received'
+        : record.tp3_status === 'flipped' ? 'tp3_received' : 'draft_received';
       if (draft.status === 'published' && draft.signal_id && record.tp3_status === 'flipped') {
         // Transition and retries both enter the unique-row service; a
         // retry returns the existing state and can never duplicate mail.
@@ -117,8 +125,10 @@ app.post('/api/five-nine-entry/records', (req, res) => {
         // row created by a later retry.
         const existing = db.getTp3RecommendationForSignal(draft.signal_id);
         if (existing || (beforeSignal && beforeSignal.tp3_status !== 'flipped')) {
-          const recommendation = await tp3Recommendations.handleSignal(draft.signal_id);
-          siteStatus = tp3Recommendations.acknowledgement(recommendation || existing);
+          const recommendation = await tp3Recommendations.handleSignal(draft.signal_id, undefined,
+            record.tp2_floor_reached
+              ? { price: record.tp2_floor_price, time: record.tp2_floor_time } : null);
+          siteStatus = tp3Recommendations.acknowledgement(recommendation || existing, !!record.tp2_floor_reached);
         }
       }
       return res.status(created ? 201 : 200).json({ ok: true, status: draft.status, site_status: siteStatus });

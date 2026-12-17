@@ -13,6 +13,10 @@
  *   JSON: { client_id, pair, timeframe, direction, rank, opening_price,
  *           opening_time, stop_loss, renko_dot, renko_dot_time, tp1, tp2,
  *           tp3_status, tp3_price, tp3_time }
+ *   A later TP2-floor event is that same full record plus exactly
+ *   tp2_floor_reached: true, tp2_floor_price (positive) and
+ *   tp2_floor_time ("YYYY.MM.DD HH:MM:SS"). Those three fields are
+ *   absent on draft and TP3 events; a partial set is invalid.
  *   Times are "YYYY.MM.DD HH:MM:SS" broker-time strings. Success is
  *   { ok: true, status: "draft" | "published" | "discarded" } and never
  *   echoes a level; a bad record is a generic 400.
@@ -28,9 +32,9 @@
  * Upsert rules by client_id (see src/db.js upsertFiveNineDraft):
  *   - still a draft: the latest snapshot replaces the fields, except
  *     TP3 never goes backwards from flipped to waiting;
- *   - published: ONLY the TP3 fields may move (draft and the linked
+ *   - published: ONLY a waiting TP3 may complete (draft and the linked
  *     signal together) — a resend can never silently rewrite the
- *     published direction, entry, stop loss, TP1 or TP2;
+ *     published direction, entry, stop loss, TP1, TP2 or completed TP3;
  *   - discarded: stays discarded (never resurrected silently); a TP3
  *     update is still accepted and recorded.
  */
@@ -114,6 +118,19 @@ function validateRecord(body) {
     tp3Time = b.tp3_time;
   }
   // A waiting TP3 is stored with no price and no time, whatever rode along.
+  const floorFields = ['tp2_floor_reached', 'tp2_floor_price', 'tp2_floor_time'];
+  const floorPresent = floorFields.filter((f) => Object.prototype.hasOwnProperty.call(b, f));
+  let floor = null;
+  if (floorPresent.length) {
+    // Strictly all-or-none, only after TP3, and only when TP3 finished
+    // beyond TP2 in the profit direction. Equality with TP2 is a reach;
+    // a gap through TP2 is also a reach. TP3 at/before TP2 never arms it.
+    if (floorPresent.length !== floorFields.length || b.tp2_floor_reached !== true ||
+        b.tp3_status !== 'flipped' || !positive(b.tp2_floor_price) ||
+        !validTimeString(b.tp2_floor_time) ||
+        !tp2FloorPriceValid(b.direction, b.tp2, tp3Price, b.tp2_floor_price)) return null;
+    floor = { price: b.tp2_floor_price, time: b.tp2_floor_time };
+  }
   return {
     client_id: b.client_id,
     pair: b.pair,
@@ -130,7 +147,34 @@ function validateRecord(body) {
     tp3_status: b.tp3_status,
     tp3_price: tp3Price,
     tp3_time: tp3Time,
+    tp2_floor_reached: !!floor,
+    tp2_floor_price: floor ? floor.price : null,
+    tp2_floor_time: floor ? floor.time : null,
   };
+}
+
+// The floor is armed only by a TP3 beyond TP2 in the profit direction.
+function tp2FloorArmed(direction, tp2, tp3Price) {
+  if (!positive(tp2) || !positive(tp3Price)) return false;
+  return direction === 'BUY' ? tp3Price > tp2
+    : direction === 'SELL' ? tp3Price < tp2 : false;
+}
+function tp2FloorPriceValid(direction, tp2, tp3Price, floorPrice) {
+  if (!tp2FloorArmed(direction, tp2, tp3Price) || !positive(floorPrice)) return false;
+  return direction === 'BUY' ? floorPrice <= tp2 : floorPrice >= tp2;
+}
+
+/**
+ * Check a floor event against the PUBLISHED signal, never the levels a
+ * resend claims. A completed TP3 already on the signal is authoritative;
+ * the record's TP3 price is used only when this same record is the first
+ * completion, and even then direction and TP2 come from the signal.
+ */
+function tp2FloorValidForSignal(signal, record) {
+  if (!signal || !record || !record.tp2_floor_reached || signal.tp2 == null ||
+      record.tp3_status !== 'flipped' || !validTimeString(record.tp2_floor_time)) return false;
+  const tp3Price = signal.tp3_status === 'flipped' ? signal.tp3_price : record.tp3_price;
+  return tp2FloorPriceValid(signal.direction, signal.tp2, tp3Price, record.tp2_floor_price);
 }
 
 /**
@@ -176,4 +220,5 @@ function customerTp3Label(row) {
 module.exports = {
   INDICATOR_PAIRS, TIMEFRAMES, publicPair, ingestConfigured, ingestKeyOk,
   validateRecord, publishBlockReason, isThreeTp, tp3Label, customerTp3Label,
+  tp2FloorArmed, tp2FloorPriceValid, tp2FloorValidForSignal, validTimeString,
 };
