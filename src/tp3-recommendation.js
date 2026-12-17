@@ -20,6 +20,12 @@
  * Outside that window there is no extra delay. The site has no Bid/Ask
  * feed suitable for this watch, so MT4 watches price and sends the event;
  * the site rechecks it against the published signal before releasing.
+ *
+ * On release — and only on release — each configured private Owner
+ * recipient also gets one email (even with no paid buyers), recorded on
+ * their own row so retries and restarts cannot duplicate it. Queued, held and
+ * cancelled-before-release recommendations send no Owner email, and no
+ * TP3 recommendation is ever posted to the public Telegram or Discord.
  */
 const fiveNine = require('./five-nine-entry');
 
@@ -119,6 +125,67 @@ function createTp3RecommendationService({ db, mail }) {
     return db.setTp3RecommendationEmailResult(row.id, 'failed', result.error || 'send failed', now);
   }
 
+  // The private Owner email, one recorded row per configured recipient.
+  // Ready recommendations only: queued/held have not released and
+  // cancelled never will. Each recipient is attempted on their own row,
+  // so one failing address can neither block nor resend the other, a sent
+  // row is never resent, and the in-flight guard stops a resend click
+  // racing the release send. Like the buyer rows, a pending/failed Owner
+  // row is retried only from an Owner resend control — Sender retries and
+  // the queue return the stored ready row, so an absent SMTP setup can
+  // never spam attempts. No configured recipient means no rows, shown in
+  // Owner as pending / not configured. Buyer addresses never leave the
+  // buyer rows: the Owner mail gets counts only. A mail stub without the
+  // Owner functions is treated as not configured, never as sent.
+  const ownerEmailInFlight = new Set();
+  async function attemptOwnerEmailRow(row, now) {
+    if (!row || row.status === 'sent' || ownerEmailInFlight.has(row.id)) return row;
+    const recommendation = db.getTp3Recommendation(row.recommendation_id);
+    const signal = db.getSignal(row.signal_id);
+    if (!recommendation || recommendation.status !== 'ready' || !signal) return row;
+    ownerEmailInFlight.add(row.id);
+    try {
+      const rows = db.listTp3RecommendationEmails(recommendation.id);
+      const buyerCounts = {
+        total: rows.length,
+        sent: rows.filter((r) => r.status === 'sent').length,
+        pending: rows.filter((r) => r.status === 'pending').length,
+        failed: rows.filter((r) => r.status === 'failed').length,
+      };
+      const result = typeof mail.sendTp3RecommendationOwnerEmail === 'function'
+        ? await mail.sendTp3RecommendationOwnerEmail({
+            to: row.recipient, signal, recommendation, buyerCounts })
+        : { sent: false, reason: 'not_configured', error: 'email not configured' };
+      if (result.sent) return db.setTp3RecommendationOwnerEmailResult(row.id, 'sent', null, now);
+      if (result.reason === 'not_configured') {
+        return db.setTp3RecommendationOwnerEmailResult(row.id, 'pending', result.error || 'email not configured', now);
+      }
+      return db.setTp3RecommendationOwnerEmailResult(row.id, 'failed', result.error || 'send failed', now);
+    } finally {
+      ownerEmailInFlight.delete(row.id);
+    }
+  }
+
+  // Sync the currently configured recipients, then attempt only their
+  // unsent rows: a recipient added to config later is picked up by the
+  // Owner resend control, and one removed from config is not emailed
+  // again by it (their recorded row stays visible).
+  async function attemptOwnerEmails(id, now) {
+    const recommendation = db.getTp3Recommendation(id);
+    if (!recommendation || recommendation.status !== 'ready') return [];
+    const configured = typeof mail.ownerEmailRecipients === 'function'
+      ? mail.ownerEmailRecipients() : [];
+    const recipients = [...new Set((configured || [])
+      .map((r) => String(r).trim().toLowerCase()).filter(Boolean))];
+    const rows = db.syncTp3RecommendationOwnerEmails(recommendation, recipients, now);
+    for (const row of rows) {
+      if (row.status !== 'sent' && recipients.includes(row.recipient)) {
+        await attemptOwnerEmailRow(row, now);
+      }
+    }
+    return db.listTp3RecommendationOwnerEmails(id);
+  }
+
   async function sendReady(recommendation, now) {
     const signal = db.getSignal(recommendation.signal_id);
     if (!signal || signal.status !== 'open') {
@@ -127,6 +194,9 @@ function createTp3RecommendationService({ db, mail }) {
     }
     const rows = db.syncTp3RecommendationEmails(recommendation, now);
     for (const row of rows) if (row.status !== 'sent') await attemptEmail(row, now);
+    // Owner last, so its buyer-email counts are the send-time counts —
+    // and still sent when there are no paid buyers at all.
+    await attemptOwnerEmails(recommendation.id, now);
     return db.getTp3Recommendation(recommendation.id);
   }
 
@@ -211,6 +281,14 @@ function createTp3RecommendationService({ db, mail }) {
     return attemptEmail(db.getTp3RecommendationEmail(id), now);
   }
 
+  async function resendOwnerEmail(id, now = new Date()) {
+    return attemptOwnerEmailRow(db.getTp3RecommendationOwnerEmail(id), now);
+  }
+
+  async function resendOwnerEmails(id, now = new Date()) {
+    return attemptOwnerEmails(id, now);
+  }
+
   function cancelForManualClose(signalId, now = new Date()) {
     const row = db.getTp3RecommendationForSignal(signalId);
     if (!row || row.status === 'cancelled') return row;
@@ -223,6 +301,9 @@ function createTp3RecommendationService({ db, mail }) {
     return row;
   }
 
+  // MT4 acknowledgement: buyer-email status only. The private Owner
+  // email never turns a no-buyers, pending or failed buyer result into
+  // a sent claim.
   function acknowledgement(recommendation, floorEvent = false) {
     const prefix = floorEvent ? 'tp2_floor' : 'tp3';
     if (!recommendation) return `${prefix}_received`;
@@ -236,7 +317,7 @@ function createTp3RecommendationService({ db, mail }) {
     return `${prefix}_email_sent`;
   }
 
-  return { handleSignal, processDue, release, resendEmail, cancelForManualClose, acknowledgement };
+  return { handleSignal, processDue, release, resendEmail, resendOwnerEmail, resendOwnerEmails, cancelForManualClose, acknowledgement };
 }
 
 module.exports = { createTp3RecommendationService, postingWindowRecheck, nextCycleRelease, newYorkParts };

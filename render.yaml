@@ -65,6 +65,12 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      # Private Owner TP3 email recipients: comma-separated plain
+      # addresses, set by hand in the Render dashboard; the real
+      # addresses never live in code. Unset, the SMTP_FROM address is
+      # used instead.
+      - key: OWNER_EMAIL
+        sync: false
     disks:
       - name: forex-pulse-data
         mountPath: /var/data

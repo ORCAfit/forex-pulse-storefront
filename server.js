@@ -769,6 +769,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     closingEmails: db.listClosingEmails(),
     tp3Recommendations: db.listTp3Recommendations(),
     tp3RecommendationEmails: db.listAllTp3RecommendationEmails(),
+    tp3RecommendationOwnerEmails: db.listAllTp3RecommendationOwnerEmails(),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));
@@ -877,6 +878,30 @@ app.post('/owner/tp3-recommendation-emails/:id/resend', auth.requireOwner, async
   const after = await tp3Recommendations.resendEmail(before.id);
   const msg = after && after.status === 'sent' ? 'TP3 recommendation email sent.'
     : `TP3 recommendation email still ${after ? after.status : 'pending'} — it has NOT sent.`;
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+// Private Owner TP3 email resends: one recipient row, or every unsent
+// configured recipient for a released recommendation. Sent rows are
+// never resent, and queued/held/cancelled recommendations send nothing.
+app.post('/owner/tp3-recommendation-owner-emails/:id/resend', auth.requireOwner, async (req, res) => {
+  const before = db.getTp3RecommendationOwnerEmail(Number(req.params.id));
+  if (!before) return res.redirect('/owner?error=' + encodeURIComponent('Owner TP3 email not found.'));
+  if (before.status === 'sent') return res.redirect('/owner?notice=' + encodeURIComponent('That Owner TP3 email was already sent — it was not sent again.'));
+  const after = await tp3Recommendations.resendOwnerEmail(before.id);
+  const msg = after && after.status === 'sent' ? 'Owner TP3 email sent.'
+    : `Owner TP3 email still ${after ? after.status : 'pending'} — it has NOT sent.`;
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+app.post('/owner/tp3-recommendations/:id/owner-email/resend', auth.requireOwner, async (req, res) => {
+  const row = db.getTp3Recommendation(Number(req.params.id));
+  if (!row) return res.redirect('/owner?error=' + encodeURIComponent('TP3 close recommendation not found.'));
+  if (row.status !== 'ready') return res.redirect('/owner?notice=' + encodeURIComponent('The private Owner email sends only when a TP3 recommendation is released — nothing was sent.'));
+  const rows = await tp3Recommendations.resendOwnerEmails(row.id);
+  const msg = !rows.length
+    ? 'Owner TP3 email still pending — it has NOT sent (owner email not configured).'
+    : rows.every((r) => r.status === 'sent')
+      ? 'Owner TP3 email sent to every configured Owner address.'
+      : 'Check the Owner email rows: pending or failed has NOT sent.';
   return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 

@@ -243,7 +243,81 @@ async function sendTp3RecommendationEmail({ buyerName, buyerEmail, signal }) {
   }
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+// Private Owner copy of a released TP3 close recommendation — Owner
+// email only, never a public Telegram/Discord post. Recipients:
+// OWNER_EMAIL, one or more plain addresses separated by commas (each
+// validated, lowercased and deduped case-insensitively; an invalid entry
+// is dropped, never guessed). Only when OWNER_EMAIL is absent does the
+// address extracted from SMTP_FROM ("Forex Pulse <address>" or a plain
+// address) stand in. SMTP_USER is deliberately never used: with many
+// providers it is a username, not a mailbox. No address is hardcoded;
+// with no recipient the caller keeps the Owner email pending and visible
+// in the Owner area.
+function validEmailAddress(value) {
+  const v = String(value == null ? '' : value).trim().toLowerCase();
+  return /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(v) ? v : null;
+}
+
+function ownerEmailRecipients(env = process.env) {
+  if (String(env.OWNER_EMAIL || '').trim()) {
+    const out = [];
+    for (const part of String(env.OWNER_EMAIL).split(',')) {
+      const address = validEmailAddress(part);
+      if (address && !out.includes(address)) out.push(address);
+    }
+    return out;
+  }
+  const from = String(env.SMTP_FROM || '').trim();
+  const angled = from.match(/<([^<>]+)>/);
+  const fallback = validEmailAddress(angled ? angled[1] : from);
+  return fallback ? [fallback] : [];
+}
+
+// Owner-only, so the release reason may be named plainly — but still no
+// levels, trigger price/time, buyer addresses or secrets: pair, signal
+// id, status/reason and buyer-email counts are enough.
+function tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }) {
+  const reason = {
+    tp2_floor: 'TP2 floor',
+    next_cycle: 'next D1 posting cycle',
+    no_replacement: 'no same-pair replacement',
+    manual_emergency: 'emergency manual release',
+  }[recommendation.release_reason] || 'released';
+  const counts = buyerCounts || { total: 0, sent: 0, pending: 0, failed: 0 };
+  const buyers = counts.total
+    ? `${counts.total} paid buyer email${counts.total === 1 ? '' : 's'}: ${counts.sent} sent, ${counts.pending} pending, ${counts.failed} failed.`
+    : 'No paid buyers for this signal, so no buyer email was sent.';
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse Owner — TP3 close recommendation released</h2>
+      <p><b>${esc(signal.pair)} (signal #${esc(signal.id)})</b> — the TP3 close recommendation has been released (${esc(reason)}).</p>
+      <p>${esc(buyers)}</p>
+      <p>This recommendation did not close the signal and did not mark it won or lost — only you do that, in the Owner area.</p>
+      <p style="color:#666;font-size:13px">Private Owner email only. This was not posted to the public Telegram or Discord.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+// One recipient per call, so each configured Owner address keeps its own
+// recorded result and one failure can never block or resend the other.
+async function sendTp3RecommendationOwnerEmail({ to, signal, recommendation, buyerCounts }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject: `Forex Pulse Owner — ${signal.pair} TP3 close recommendation released`,
+      html: tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }),
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

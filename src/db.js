@@ -206,14 +206,39 @@ db.exec(`
     sent_at TEXT,
     UNIQUE (signal_id, order_id)
   );
+  -- One row per configured private Owner recipient per recommendation,
+  -- created only when the recommendation is released. The unique pair
+  -- makes restarts and Sender retries duplicate-safe, and each recipient
+  -- keeps their own pending | sent | failed state, so one failing
+  -- address can neither block nor resend the other. "pending" includes
+  -- email not configured. Recipients come from config only (OWNER_EMAIL,
+  -- else SMTP_FROM — see src/mail.js); no address lives in code.
+  CREATE TABLE IF NOT EXISTS signal_tp3_recommendation_owner_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recommendation_id INTEGER NOT NULL REFERENCES signal_tp3_recommendations(id),
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    recipient TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sent_at TEXT,
+    UNIQUE (recommendation_id, recipient)
+  );
   CREATE INDEX IF NOT EXISTS idx_tp3_recommendations_status ON signal_tp3_recommendations(status, recheck_at);
   CREATE INDEX IF NOT EXISTS idx_tp3_recommendation_emails_rec ON signal_tp3_recommendation_emails(recommendation_id);
+  CREATE INDEX IF NOT EXISTS idx_tp3_owner_emails_rec ON signal_tp3_recommendation_owner_emails(recommendation_id);
 `);
 
 // TP2-floor migration for databases created before the floor existed.
 // Nullable/defaulted columns preserve every recommendation already held,
 // queued, ready or cancelled; their stored recheck time remains the
-// next-cycle fallback after a restart.
+// next-cycle fallback after a restart. The private Owner-email table
+// above is CREATE TABLE IF NOT EXISTS, so an older database gains it
+// empty: a recommendation already ready before it existed has no Owner
+// rows, shown in Owner as pending with a resend control — nothing is
+// sent for it automatically.
 {
   const cols = db.prepare('PRAGMA table_info(signal_tp3_recommendations)').all().map((c) => c.name);
   const add = {
@@ -645,7 +670,7 @@ function setClosingEmailResult(id, status, error) {
   return getClosingEmail(id);
 }
 
-// --- TP3 close recommendations (Owner control; buyer email only) --------
+// --- TP3 close recommendations (Owner control; buyer + Owner email) -----
 function getTp3Recommendation(id) {
   return db.prepare('SELECT * FROM signal_tp3_recommendations WHERE id = ?').get(id) || null;
 }
@@ -735,6 +760,33 @@ function setTp3RecommendationEmailResult(id, status, error, now) {
     .run(status, error || null, ts, status === 'sent' ? ts : null, id);
   return getTp3RecommendationEmail(id);
 }
+function syncTp3RecommendationOwnerEmails(recommendation, recipients, now) {
+  const ts = (now || new Date()).toISOString();
+  for (const recipient of recipients || []) {
+    db.prepare(`INSERT OR IGNORE INTO signal_tp3_recommendation_owner_emails
+      (recommendation_id, signal_id, recipient, status, attempts, created_at, updated_at)
+      VALUES (?,?,?,'pending',0,?,?)`).run(recommendation.id, recommendation.signal_id, recipient, ts, ts);
+  }
+  return listTp3RecommendationOwnerEmails(recommendation.id);
+}
+function listTp3RecommendationOwnerEmails(recommendationId) {
+  return db.prepare('SELECT * FROM signal_tp3_recommendation_owner_emails WHERE recommendation_id = ? ORDER BY id')
+    .all(recommendationId);
+}
+function listAllTp3RecommendationOwnerEmails() {
+  return db.prepare(`SELECT * FROM signal_tp3_recommendation_owner_emails
+    ORDER BY recommendation_id DESC, id`).all();
+}
+function getTp3RecommendationOwnerEmail(id) {
+  return db.prepare('SELECT * FROM signal_tp3_recommendation_owner_emails WHERE id = ?').get(id) || null;
+}
+function setTp3RecommendationOwnerEmailResult(id, status, error, now) {
+  const ts = (now || new Date()).toISOString();
+  db.prepare(`UPDATE signal_tp3_recommendation_owner_emails SET status = ?, attempts = attempts + 1,
+    last_error = ?, updated_at = ?, sent_at = ? WHERE id = ?`)
+    .run(status, error || null, ts, status === 'sent' ? ts : null, id);
+  return getTp3RecommendationOwnerEmail(id);
+}
 
 module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
@@ -758,4 +810,7 @@ module.exports = {
   findSamePairReplacement, syncTp3RecommendationEmails,
   listTp3RecommendationEmails, listAllTp3RecommendationEmails,
   getTp3RecommendationEmail, setTp3RecommendationEmailResult,
+  syncTp3RecommendationOwnerEmails, listTp3RecommendationOwnerEmails,
+  listAllTp3RecommendationOwnerEmails, getTp3RecommendationOwnerEmail,
+  setTp3RecommendationOwnerEmailResult,
 };

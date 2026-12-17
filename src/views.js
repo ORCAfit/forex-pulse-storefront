@@ -717,7 +717,7 @@ function closingEmailsSection(rows) {
 }
 
 // --- TP3 close recommendations (Owner view only) --------------------------
-function tp3RecommendationsSection(rows, emails) {
+function tp3RecommendationsSection(rows, emails, ownerEmails) {
   const body = (rows || []).map((r) => {
     const mine = (emails || []).filter((e) => e.recommendation_id === r.id);
     const counts = ['sent','pending','failed'].map((x) => `${mine.filter((e) => e.status === x).length} ${x}`).join(' · ');
@@ -728,6 +728,13 @@ function tp3RecommendationsSection(rows, emails) {
         ? `armed at TP2 ${esc(r.signal_tp2)}`
         : 'not armed (TP3 at or before TP2; next-cycle fallback only if held)';
     const releaseWords = { tp2_floor: 'TP2 floor', next_cycle: 'next D1 posting cycle', no_replacement: 'no same-pair replacement', manual_emergency: 'emergency manual release' }[r.release_reason];
+    const myOwner = (ownerEmails || []).filter((e) => e.recommendation_id === r.id);
+    const ownerRows = myOwner.map((e) => `<div class="fine">${esc(e.recipient)}: ${e.status === 'sent' ? '<b>Sent ✓</b>'
+      : e.status === 'failed' ? `<span class="error"><b>Failed — not sent</b>${e.last_error ? `: ${esc(e.last_error)}` : ''}</span>`
+      : `<span class="error"><b>Pending — not sent</b>${e.last_error ? ` (${esc(e.last_error)})` : ''}</span>`} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} ${e.status !== 'sent' ? `<form method="post" action="/owner/tp3-recommendation-owner-emails/${e.id}/resend" style="display:inline"><button class="btn btn-small">Resend</button></form>` : ''}</div>`).join('');
+    const ownerEmail = r.status === 'ready'
+      ? `<p class="fine"><b>Owner email (private, to you only):</b>${myOwner.length ? '' : ' <span class="error">Pending — not sent (owner email not configured)</span>'}</p>${ownerRows}<form method="post" action="/owner/tp3-recommendations/${r.id}/owner-email/resend"><button class="btn btn-small">Resend unsent Owner email</button></form>`
+      : `<p class="fine"><b>Owner email (private, to you only):</b> not sent — ${r.status === 'cancelled' ? 'this recommendation was cancelled before release' : 'it sends only when this recommendation is released'}.</p>`;
     return `<div class="manual-send" style="margin-bottom:10px">
       <p><b>${esc(r.signal_pair)} (signal #${r.signal_id}) — ${esc(r.status.toUpperCase())}</b></p>
       ${r.hold_reason ? `<p class="fine"><b>Owner only:</b> ${esc(r.hold_reason)}</p>` : ''}
@@ -736,17 +743,18 @@ function tp3RecommendationsSection(rows, emails) {
       ${releaseWords ? `<p class="fine"><b>Owner only — released by:</b> ${esc(releaseWords)}</p>` : ''}
       <p class="fine">Buyer emails: ${mine.length ? counts : 'no paid buyers recorded yet'}</p>
       ${emailRows}
+      ${ownerEmail}
       ${(r.status === 'held' || r.status === 'queued') ? `<form method="post" action="/owner/tp3-recommendations/${r.id}/release"><button class="btn btn-small btn-gold">Emergency release/send now</button></form>` : ''}
     </div>`;
   }).join('');
   return `<section class="card">
   <h2>TP3 close recommendations</h2>
-  <p class="fine">The Sender carries the TP3 event here; this site sends the generic close recommendation only to paid buyers of that exact signal. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 5:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. This never closes a signal or marks it won or lost — only you do that. Pending or failed email has NOT sent.</p>
+  <p class="fine">The Sender carries the TP3 event here; this site sends the generic close recommendation only to paid buyers of that exact signal, and on release one private Owner email to each of your configured Owner addresses — even with no paid buyers. A TP3 recommendation is never posted to the public Telegram or Discord. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 5:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. This never closes a signal or marks it won or lost — only you do that. Pending or failed email has NOT sent.</p>
   ${(rows || []).length ? body : '<p class="empty">No TP3 close recommendations yet.</p>'}
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails, notice, error }) {
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
@@ -890,7 +898,7 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
   ${orders.length ? `<table class="tbl"><thead><tr><th>Order</th><th>Signal</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Confirmation email</th><th>Placed</th><th></th></tr></thead><tbody>${orders.map(orderRow).join('')}</tbody></table>` : '<p class="empty">No orders yet.</p>'}
 </section>
 
-${tp3RecommendationsSection(tp3Recommendations, tp3RecommendationEmails)}
+${tp3RecommendationsSection(tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails)}
 
 ${closingEmailsSection(closingEmails)}
 
