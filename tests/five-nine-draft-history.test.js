@@ -135,7 +135,11 @@ test('empty states: none at all, none waiting with published history, waiting on
   const none = draftsBox([]);
   assert.ok(none.includes('(0 waiting)'));
   assert.ok(none.includes('No Five Nine Entry drafts yet.'));
-  assert.ok(!none.includes('<details>'));
+  // History line visible even at 0 published, closed, bottom of same box.
+  assert.ok(none.includes('Published history (0) — tap to open'));
+  assert.ok(none.includes('No published records yet.'));
+  assert.ok(!/<details[^>]*\bopen\b/.test(none));
+  assert.ok(none.indexOf('</details>') < none.indexOf('</section>'));
 
   const historyOnly = draftsBox([draft('published', 'AUDJPY')]);
   assert.ok(historyOnly.includes('(0 waiting)'));
@@ -146,5 +150,6 @@ test('empty states: none at all, none waiting with published history, waiting on
   const waitingOnly = draftsBox([draft('draft', 'EURUSD')]);
   assert.ok(waitingOnly.includes('(1 waiting)'));
   assert.ok(waitingOnly.includes('EURUSD D1'));
-  assert.ok(!waitingOnly.includes('<details>'));
+  assert.ok(waitingOnly.includes('Published history (0) — tap to open'));
+  assert.ok(waitingOnly.indexOf('EURUSD D1') < waitingOnly.indexOf('<details>'));
 });

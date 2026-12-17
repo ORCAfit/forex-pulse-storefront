@@ -693,13 +693,15 @@ function fiveNineDraftsSection(drafts) {
   };
   const waiting = all.filter((d) => d.status === 'draft');
   const history = all.filter((d) => d.status === 'published');
-  const body = !(waiting.length + history.length)
-    ? '<p class="empty">No Five Nine Entry drafts yet.</p>'
-    : `${waiting.length ? waiting.map(row).join('') : '<p class="empty">No drafts waiting.</p>'}
-  ${history.length ? `<details>
+  // The history line is always visible at the bottom of this box, even
+  // at 0 published, so the owner can see where published records go.
+  const body = `${waiting.length ? waiting.map(row).join('')
+      : history.length ? '<p class="empty">No drafts waiting.</p>'
+      : '<p class="empty">No Five Nine Entry drafts yet.</p>'}
+  <details>
     <summary style="cursor:pointer;font-weight:700">Published history (${history.length}) — tap to open</summary>
-    ${history.map(row).join('')}
-  </details>` : ''}`;
+    ${history.length ? history.map(row).join('') : '<p class="empty">No published records yet.</p>'}
+  </details>`;
   return `<section class="card">
   <h2>Five Nine Entry drafts (${waiting.length} waiting)</h2>
   <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically. Discard deletes a draft for good; published records stay under Published history at the bottom of this box.</p>
