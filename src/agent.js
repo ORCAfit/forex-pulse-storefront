@@ -89,7 +89,7 @@ const TOPICS = [
   {
     id: 'which-pairs',
     keys: ['which pairs', 'what pairs', 'which pair', 'what pair has', 'pairs available', 'pairs do you cover', 'how many pairs'],
-    reply: 'The signals cover the 15 pairs listed in the Live prices section on this page. The Forex Signals section shows which pairs have a signal available today.',
+    reply: 'The signals cover the 16 pairs listed in the Live prices section on this page. The Forex Signals section shows which pairs have a signal available today.',
   },
   {
     id: 'flr',

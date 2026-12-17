@@ -3,7 +3,8 @@
  * Live prices.
  *
  * Primary source: Yahoo Finance chart API (query1.finance.yahoo.com) — free,
- * no API key. Verified 2026-11-24 from this machine for all 10 pairs: returns
+ * no API key. Originally verified 2026-11-24 from this machine for the
+ * first 10 pairs; the page now carries all 16 Five Nine Entry pairs: returns
  * regularMarketPrice, regularMarketChangePercent, regularMarketDayHigh/Low and
  * chartPreviousClose plus 5-minute closes for the sparkline.
  *
@@ -26,6 +27,12 @@ const PAIRS = [
   { pair: 'GBP/JPY', symbol: 'GBPJPY=X', pip: 0.01, decimals: 3 },
   { pair: 'AUD/JPY', symbol: 'AUDJPY=X', pip: 0.01, decimals: 3 },
   { pair: 'CHF/JPY', symbol: 'CHFJPY=X', pip: 0.01, decimals: 3 },
+  { pair: 'CAD/JPY', symbol: 'CADJPY=X', pip: 0.01, decimals: 3 },
+  { pair: 'EUR/AUD', symbol: 'EURAUD=X', pip: 0.0001, decimals: 4 },
+  { pair: 'EUR/GBP', symbol: 'EURGBP=X', pip: 0.0001, decimals: 4 },
+  { pair: 'EUR/JPY', symbol: 'EURJPY=X', pip: 0.01, decimals: 3 },
+  { pair: 'GBP/AUD', symbol: 'GBPAUD=X', pip: 0.0001, decimals: 4 },
+  { pair: 'NZD/JPY', symbol: 'NZDJPY=X', pip: 0.01, decimals: 3 },
 ];
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; ForexPulse/1.0)' };
@@ -84,6 +91,12 @@ function crossRate(rates, pair) {
     case 'GBP/JPY': return r('JPY') / r('GBP');
     case 'AUD/JPY': return r('JPY') / r('AUD');
     case 'CHF/JPY': return r('JPY') / r('CHF');
+    case 'CAD/JPY': return r('JPY') / r('CAD');
+    case 'EUR/AUD': return r('AUD') / r('EUR');
+    case 'EUR/GBP': return r('GBP') / r('EUR');
+    case 'EUR/JPY': return r('JPY') / r('EUR');
+    case 'GBP/AUD': return r('AUD') / r('GBP');
+    case 'NZD/JPY': return r('JPY') / r('NZD');
     default: return null;
   }
 }
@@ -179,4 +192,4 @@ function pipsFor(signal, price) {
   return Math.round((diff / pip) * 10) / 10;
 }
 
-module.exports = { PAIRS, getPrices, evaluateSignals, pipsFor };
+module.exports = { PAIRS, getPrices, evaluateSignals, pipsFor, crossRate };

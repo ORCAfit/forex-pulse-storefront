@@ -5,6 +5,8 @@
   const DECIMALS = {
     'EUR/USD': 4, 'USD/JPY': 3, 'GBP/USD': 4, 'USD/CHF': 4, 'AUD/USD': 4,
     'USD/CAD': 4, 'NZD/USD': 4, 'GBP/JPY': 3, 'AUD/JPY': 3, 'CHF/JPY': 3,
+    'CAD/JPY': 3, 'EUR/AUD': 4, 'EUR/GBP': 4, 'EUR/JPY': 3, 'GBP/AUD': 4,
+    'NZD/JPY': 3,
   };
 
   function sparklineSvg(points, up) {

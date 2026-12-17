@@ -688,7 +688,7 @@ function fiveNineDraftsSection(drafts) {
   }).join('');
   return `<section class="card">
   <h2>Five Nine Entry drafts (${(drafts || []).filter((d) => d.status === 'draft').length} waiting)</h2>
-  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. Only a D1 draft for a pair already on the public page can be published; anything else is kept here for you to read and says why. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically.</p>
+  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically.</p>
   ${(drafts || []).length ? rows : '<p class="empty">No Five Nine Entry drafts yet.</p>'}
 </section>`;
 }

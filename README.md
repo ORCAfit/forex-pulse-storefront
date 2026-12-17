@@ -2,7 +2,7 @@
 
 Public, server-backed version of Forex Pulse that can be marketed at
 **https://4xpulse.com**. Same dark trading-terminal look as the private app:
-live prices for the 10 pairs, D1 signals at **$20 each** via Stripe Checkout,
+live prices for the 16 pairs, D1 signals at **$20 each** via Stripe Checkout,
 automatic unlock after payment, and a confirmation email to the buyer.
 
 Layout order: dashboard header + headline → stat cards (total / buy /
@@ -16,9 +16,9 @@ for that pair.
 
 ## How it works
 
-- **Prices** — Yahoo Finance chart API (free, no key) for all 10 pairs:
+- **Prices** — Yahoo Finance chart API (free, no key) for all 16 pairs:
   EUR/USD, USD/JPY, GBP/USD, USD/CHF, AUD/USD, USD/CAD, NZD/USD, GBP/JPY,
-  AUD/JPY, CHF/JPY. Live price, day change %, day high/low, prev close and a
+  AUD/JPY, CHF/JPY, CAD/JPY, EUR/AUD, EUR/GBP, EUR/JPY, GBP/AUD, NZD/JPY. Live price, day change %, day high/low, prev close and a
   5-minute sparkline. Client refreshes every 30 minutes (plus a Refresh
   button); the server caches for 5 minutes. If Yahoo fails for a pair, the
   app falls back to Frankfurter (ECB daily reference rates) and labels that

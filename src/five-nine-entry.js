@@ -25,9 +25,9 @@
  * direction / entry / stop / target in them, stay in the Owner area
  * until the owner publishes one by hand. Records are stored for any of
  * the indicator's 16 pairs and any timeframe, but publishing keeps the
- * storefront rule — D1 only, and only a pair the public page already
- * carries (src/prices.js PAIRS). The public pair matrix is not expanded
- * here.
+ * storefront rule — D1 only. The public page carries all 16 indicator
+ * pairs (src/prices.js PAIRS), so a D1 draft for any of them can be
+ * published; non-D1 drafts stay record-only.
  *
  * Upsert rules by client_id (see src/db.js upsertFiveNineDraft):
  *   - still a draft: the latest snapshot replaces the fields, except
@@ -179,9 +179,9 @@ function tp2FloorValidForSignal(signal, record) {
 
 /**
  * Why a draft cannot be published, in plain Owner-page words, or null
- * when it can. Signals here are D1 only and the public page carries its
- * own pair set — a draft outside either rule is kept for the owner to
- * read, never published, and the matrix is never widened to fit it.
+ * when it can. Signals here are D1 only and the public page carries all
+ * 16 indicator pairs — a non-D1 draft is kept for the owner to read and
+ * never published. The pair check stays as a guard if the sets ever drift.
  */
 function publishBlockReason(draft) {
   if (!draft) return 'Draft not found.';
