@@ -64,6 +64,36 @@ const targetText = (s) => (fiveNine.isThreeTp(s)
   ? `TP1 ${s.tp1}, TP2 ${s.tp2}, TP3 ${fiveNine.tp3Label(s)}`
   : `TP ${s.take_profit}`);
 
+// Owner-only price-hit tracking for an open Five Nine Entry signal:
+// each level (TP1, TP2, stop loss) with its hit state and, when hit,
+// the first hit time (New York, via fmtTime). Recorded by
+// src/prices.js from the live prices on every price refresh. A hit is
+// information only — it never closes the signal and never emails a
+// buyer; the owner still closes it by hand. Rendered ONLY in
+// ownerPage below — never on a public page, buyer view or signal card.
+const hitState = (label, level, hitAt) => (hitAt
+  ? `${label} ${level} — <b>HIT</b> ${esc(fmtTime(hitAt))}`
+  : `${label} ${level} — not hit`);
+// Owner-email state for one hit level of one signal: one line per
+// configured recipient (own status, own resend), or — when no
+// recipient was configured at hit time — a pending line with the Send
+// control that syncs the current config. Owner view only, like the
+// hit line itself; a pending or failed email has NOT sent.
+const hitEmailDivs = (s, level, short, hitEmailsByKey) => {
+  const hitAt = level === 'tp1' ? s.tp1_hit_at : level === 'tp2' ? s.tp2_hit_at : s.sl_hit_at;
+  if (!hitAt) return '';
+  const rows = (hitEmailsByKey || {})[`${s.id}:${level}`] || [];
+  if (!rows.length) {
+    return `<div class="fine">${short} owner email: <span class="error"><b>Pending — not sent</b> (owner email not configured)</span> <form method="post" action="/owner/signals/${s.id}/level-hits/${level}/resend" style="display:inline"><button class="btn btn-small">Send Owner email</button></form></div>`;
+  }
+  return rows.map((r) => `<div class="fine">${short} owner email — ${esc(r.recipient)}: ${r.status === 'sent' ? '<b>Sent ✓</b>'
+    : r.status === 'failed' ? `<span class="error"><b>Failed — not sent</b>${r.last_error ? ` (${esc(r.last_error)})` : ''}</span>`
+    : `<span class="error"><b>Pending — not sent</b>${r.last_error ? ` (${esc(r.last_error)})` : ''}</span>`} · ${r.attempts} attempt${r.attempts === 1 ? '' : 's'} ${r.status !== 'sent' ? `<form method="post" action="/owner/level-hit-emails/${r.id}/resend" style="display:inline"><button class="btn btn-small">Resend</button></form>` : ''}</div>`).join('');
+};
+const hitTrackingLine = (s, hitEmailsByKey) => (fiveNine.isThreeTp(s)
+  ? `<div class="fine"><b>Price hits (Owner only):</b> ${hitState('TP1', s.tp1, s.tp1_hit_at)} · ${hitState('TP2', s.tp2, s.tp2_hit_at)} · ${hitState('SL', s.stop_loss, s.sl_hit_at)}</div>${hitEmailDivs(s, 'tp1', 'TP1', hitEmailsByKey)}${hitEmailDivs(s, 'tp2', 'TP2', hitEmailsByKey)}${hitEmailDivs(s, 'sl', 'Stop loss', hitEmailsByKey)}`
+  : '');
+
 // --- Dashboard stat cards (counts from the real signals, never hardcoded) ---
 function statCards(signals) {
   const total = signals.length;
@@ -770,13 +800,18 @@ function tp3RecommendationsSection(rows, emails, ownerEmails) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails, levelHitEmails, notice, error }) {
+  const hitEmailsByKey = {};
+  for (const e of levelHitEmails || []) {
+    const k = `${e.signal_id}:${e.level}`;
+    (hitEmailsByKey[k] = hitEmailsByKey[k] || []).push(e);
+  }
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
   const signalRow = (s, isOpen) => `<tr>
     <td>${esc(s.pair)}</td><td class="${s.direction === 'BUY' ? 'up' : 'down'}">${s.direction}</td>
-    <td>${esc(s.entry)}</td><td>${esc(targetText(s))}</td><td>${esc(s.stop_loss)}</td>
+    <td>${esc(s.entry)}</td><td>${esc(targetText(s))}${isOpen ? hitTrackingLine(s, hitEmailsByKey) : ''}</td><td>${esc(s.stop_loss)}</td>
     <td>${s.status}</td><td>${fmtTime(s.created_at)}</td>
     <td>${isOpen ? `
       <form method="post" action="/owner/signals/${s.id}/close" style="display:inline"><button class="btn btn-small">Close</button></form>
@@ -904,6 +939,7 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
 
 <section class="card">
   <h2>Open signals (${openSignals.length})</h2>
+  <p class="fine">For an open Five Nine Entry signal, the live price is tracked against TP1, TP2 and the stop loss: under the signal you will see each level marked HIT with the first time the price touched it (New York), or "not hit". The first hit of a level also sends one email to your configured Owner addresses — its status shows under the signal, and a pending or failed email has NOT sent. Tracking only — a hit never closes the signal and never emails a buyer. You still close it yourself with Mark won, Mark lost or Close.</p>
   ${openSignals.length ? `<table class="tbl"><thead><tr><th>Pair</th><th>Dir</th><th>Entry</th><th>TP</th><th>SL</th><th>Status</th><th>Posted</th><th>Actions</th></tr></thead><tbody>${openSignals.map((s) => signalRow(s, true)).join('')}</tbody></table>` : '<p class="empty">No open signals.</p>'}
   <h3 class="subhead">History</h3>
   ${history.length ? `<table class="tbl"><thead><tr><th>Pair</th><th>Dir</th><th>Entry</th><th>TP</th><th>SL</th><th>Status</th><th>Posted</th><th>Actions</th></tr></thead><tbody>${history.map((s) => signalRow(s, false)).join('')}</tbody></table>` : '<p class="empty">No finished signals yet.</p>'}

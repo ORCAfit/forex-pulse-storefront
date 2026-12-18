@@ -317,7 +317,63 @@ async function sendTp3RecommendationOwnerEmail({ to, signal, recommendation, buy
   }
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+// Private Owner email for a Five Nine price hit — the first time the
+// live price touches TP1, TP2 or the stop loss of an open published
+// Five Nine Entry signal (recorded by src/prices.js; sent and recorded
+// per recipient by src/level-hit-email.js). Same recipients as the TP3
+// Owner email (ownerEmailRecipients above). Owner-only: never to a
+// buyer, never posted to the public Telegram or Discord. A hit never
+// closes the signal and never marks it won or lost — this email only
+// tells the owner the level was touched, with the hit time in New York.
+const LEVEL_HIT_LABEL = { tp1: 'Take profit 1 (TP1)', tp2: 'Take profit 2 (TP2)', sl: 'Stop loss' };
+const LEVEL_HIT_SHORT = { tp1: 'TP1', tp2: 'TP2', sl: 'Stop loss' };
+function levelHitPrice(signal, level) {
+  return level === 'tp1' ? signal.tp1 : level === 'tp2' ? signal.tp2 : signal.stop_loss;
+}
+function levelHitAt(signal, level) {
+  return level === 'tp1' ? signal.tp1_hit_at : level === 'tp2' ? signal.tp2_hit_at : signal.sl_hit_at;
+}
+function levelHitOwnerEmailHtml({ signal, level }) {
+  const hitAt = levelHitAt(signal, level);
+  const when = hitAt ? new Date(hitAt).toLocaleString('en-US', { timeZone: 'America/New_York' }) : '';
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse Owner — ${esc(LEVEL_HIT_SHORT[level] || level)} hit</h2>
+      <p><b>${esc(signal.pair)} (signal #${esc(signal.id)})</b> — ${esc(signal.direction)}</p>
+      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
+        <tr><td><b>Pair</b></td><td>${esc(signal.pair)}</td></tr>
+        <tr><td><b>Direction</b></td><td>${esc(signal.direction)}</td></tr>
+        <tr><td><b>Level hit</b></td><td>${esc(LEVEL_HIT_LABEL[level] || level)}</td></tr>
+        <tr><td><b>Level price</b></td><td>${esc(levelHitPrice(signal, level))}</td></tr>
+        <tr><td><b>Entry price</b></td><td>${esc(signal.entry)}</td></tr>
+        <tr><td><b>Hit time</b></td><td>${esc(when)} (New York)</td></tr>
+      </table>
+      <p>This is tracking only: the hit did not close the signal and did not mark it won or lost — only you do that, in the Owner area.</p>
+      <p style="color:#666;font-size:13px">Private Owner email only. This was not posted to the public Telegram or Discord, and no buyer was emailed.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+// One recipient per call, so each configured Owner address keeps its own
+// recorded result and one failure can never block or resend the other.
+async function sendLevelHitOwnerEmail({ to, signal, level }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to,
+      subject: `Forex Pulse Owner — ${signal.pair} ${LEVEL_HIT_SHORT[level] || level} hit`,
+      html: levelHitOwnerEmailHtml({ signal, level }),
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

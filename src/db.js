@@ -115,11 +115,16 @@ db.exec(`
 // take_profit = tp1 for the old NOT NULL column, shows all three targets
 // to its buyer, and is EXCLUDED from automatic price closing (see
 // src/prices.js evaluateSignals) — only the owner closes it by hand.
+// The *_hit_at columns are Owner-only price-hit tracking for a published
+// Five Nine signal (TP1 / TP2 / stop loss): the first time the live
+// price touches each level, recorded by evaluateSignals. Record-only —
+// a hit never changes the signal's status and never sends any email.
 {
   const cols = db.prepare('PRAGMA table_info(signals)').all().map((c) => c.name);
   const add = {
     tp1: 'REAL', tp2: 'REAL', tp3_status: 'TEXT', tp3_price: 'REAL',
     tp3_time: 'TEXT', timeframe: 'TEXT', source: 'TEXT',
+    tp1_hit_at: 'TEXT', tp2_hit_at: 'TEXT', sl_hit_at: 'TEXT',
   };
   for (const [name, type] of Object.entries(add)) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE signals ADD COLUMN ${name} ${type}`);
@@ -229,6 +234,31 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tp3_recommendations_status ON signal_tp3_recommendations(status, recheck_at);
   CREATE INDEX IF NOT EXISTS idx_tp3_recommendation_emails_rec ON signal_tp3_recommendation_emails(recommendation_id);
   CREATE INDEX IF NOT EXISTS idx_tp3_owner_emails_rec ON signal_tp3_recommendation_owner_emails(recommendation_id);
+  -- Owner price-hit emails: one row per configured private Owner
+  -- recipient per level (tp1 | tp2 | sl) of a published Five Nine
+  -- signal, created only when that level's FIRST hit is recorded.
+  -- The unique triple makes restarts, repeat evaluations and resends
+  -- duplicate-safe: one email per level per signal per recipient.
+  -- Level price and hit time are read from the signal row itself
+  -- (tp1 / tp2 / stop_loss and tp1_hit_at / tp2_hit_at / sl_hit_at),
+  -- which never change after publish / first hit. status is
+  -- pending | sent | failed; "pending" includes email not configured.
+  -- Owner-only: a hit email never goes to a buyer, and a hit never
+  -- closes the signal or creates a buyer closing email.
+  CREATE TABLE IF NOT EXISTS signal_level_hit_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    level TEXT NOT NULL CHECK (level IN ('tp1','tp2','sl')),
+    recipient TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sent_at TEXT,
+    UNIQUE (signal_id, level, recipient)
+  );
+  CREATE INDEX IF NOT EXISTS idx_level_hit_emails_signal ON signal_level_hit_emails(signal_id);
 `);
 
 // TP2-floor migration for databases created before the floor existed.
@@ -281,6 +311,28 @@ function setSignalStatus(id, status) {
   const ts = nowIso();
   db.prepare('UPDATE signals SET status = ?, updated_at = ?, closed_at = ? WHERE id = ?')
     .run(status, ts, status === 'open' ? null : ts, id);
+  return getSignal(id);
+}
+
+// --- Owner-only price-hit tracking (Five Nine Entry signals) -------------
+// Record the FIRST time the live price touched TP1, TP2 or the stop loss
+// of an open published Five Nine signal. Each level is independent: the
+// IS NULL guard keeps the first hit, so a later evaluation can never
+// move a stored time, and one level's hit never blocks another's. This
+// is record-only — it never touches status, closed_at or updated_at,
+// never creates closing emails and never interacts with the TP3 /
+// TP2-floor logic. The owner still closes the signal by hand.
+function recordSignalLevelHits(id, hits) {
+  const ts = nowIso();
+  if (hits.tp1) {
+    db.prepare('UPDATE signals SET tp1_hit_at = ? WHERE id = ? AND tp1_hit_at IS NULL').run(ts, id);
+  }
+  if (hits.tp2) {
+    db.prepare('UPDATE signals SET tp2_hit_at = ? WHERE id = ? AND tp2_hit_at IS NULL').run(ts, id);
+  }
+  if (hits.sl) {
+    db.prepare('UPDATE signals SET sl_hit_at = ? WHERE id = ? AND sl_hit_at IS NULL').run(ts, id);
+  }
   return getSignal(id);
 }
 
@@ -801,8 +853,47 @@ function setTp3RecommendationOwnerEmailResult(id, status, error, now) {
   return getTp3RecommendationOwnerEmail(id);
 }
 
+// --- Owner price-hit emails (one per level per signal per recipient) ----
+// Mirrors the TP3 Owner-email rows above: recipients come from config
+// only (OWNER_EMAIL, else SMTP_FROM — see src/mail.js), each recipient
+// keeps their own pending | sent | failed row, and the UNIQUE triple
+// makes a repeated sync a no-op for rows that already exist.
+function syncLevelHitEmails(signalId, level, recipients, now) {
+  const ts = (now || new Date()).toISOString();
+  for (const recipient of recipients || []) {
+    db.prepare(`INSERT OR IGNORE INTO signal_level_hit_emails
+      (signal_id, level, recipient, status, attempts, created_at, updated_at)
+      VALUES (?,?,?,'pending',0,?,?)`).run(signalId, level, recipient, ts, ts);
+  }
+  return listLevelHitEmails(signalId, level);
+}
+function listLevelHitEmails(signalId, level) {
+  if (level) {
+    return db.prepare('SELECT * FROM signal_level_hit_emails WHERE signal_id = ? AND level = ? ORDER BY id')
+      .all(signalId, level);
+  }
+  return db.prepare('SELECT * FROM signal_level_hit_emails WHERE signal_id = ? ORDER BY id').all(signalId);
+}
+function listAllLevelHitEmails() {
+  return db.prepare(`SELECT e.*, s.pair AS signal_pair, s.direction AS signal_direction,
+      s.status AS signal_status
+    FROM signal_level_hit_emails e JOIN signals s ON s.id = e.signal_id
+    ORDER BY e.created_at DESC, e.id DESC`).all();
+}
+function getLevelHitEmail(id) {
+  return db.prepare('SELECT * FROM signal_level_hit_emails WHERE id = ?').get(id) || null;
+}
+function setLevelHitEmailResult(id, status, error, now) {
+  const ts = (now || new Date()).toISOString();
+  db.prepare(`UPDATE signal_level_hit_emails SET status = ?, attempts = attempts + 1,
+    last_error = ?, updated_at = ?, sent_at = ? WHERE id = ?`)
+    .run(status, error || null, ts, status === 'sent' ? ts : null, id);
+  return getLevelHitEmail(id);
+}
+
 module.exports = {
   db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
+  recordSignalLevelHits,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
   markOrderPaid, setOrderEmailStatus, listOrders, countWonLost, pairWinLoss,
   countEarlierPaidSignalOrders, isFirstPaidSignalOrder,
@@ -826,4 +917,6 @@ module.exports = {
   syncTp3RecommendationOwnerEmails, listTp3RecommendationOwnerEmails,
   listAllTp3RecommendationOwnerEmails, getTp3RecommendationOwnerEmail,
   setTp3RecommendationOwnerEmailResult,
+  syncLevelHitEmails, listLevelHitEmails, listAllLevelHitEmails,
+  getLevelHitEmail, setLevelHitEmailResult,
 };

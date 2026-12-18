@@ -26,6 +26,20 @@ const health = require('./src/health');
 const fiveNine = require('./src/five-nine-entry');
 const { createTp3RecommendationService } = require('./src/tp3-recommendation');
 const tp3Recommendations = createTp3RecommendationService({ db, mail });
+const { createLevelHitEmailService } = require('./src/level-hit-email');
+const levelHitEmails = createLevelHitEmailService({ db, mail });
+
+// Fire-and-forget Owner notification for Five Nine price hits that
+// evaluateSignals just recorded for the first time: one Owner email
+// per level per signal. A failure here must never block the page or
+// the price response — the recorded hit and its pending email row
+// stay visible in the Owner area with a resend control.
+function notifyLevelHits(newHits) {
+  for (const hit of newHits || []) {
+    levelHitEmails.notifyHit(hit.signalId, hit.level)
+      .catch((e) => console.error('Level hit Owner email failed:', e.message));
+  }
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -272,7 +286,7 @@ app.get('/', async (req, res) => {
       prices.getPrices(),
       calendar.getUpcomingEvents(),
     ]);
-    prices.evaluateSignals(db, priceList);
+    notifyLevelHits(prices.evaluateSignals(db, priceList));
     const priceByPair = Object.fromEntries(priceList.map((p) => [p.pair, p.price]));
     const signals = db.listSignals();
     const summary = buildSummary(signals, priceByPair);
@@ -298,7 +312,7 @@ app.get('/', async (req, res) => {
 app.get('/api/prices', async (req, res) => {
   try {
     const data = await prices.getPrices();
-    prices.evaluateSignals(db, data.prices);
+    notifyLevelHits(prices.evaluateSignals(db, data.prices));
     res.json(data);
   } catch (e) {
     res.status(500).json({ error: 'Price fetch failed' });
@@ -776,6 +790,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     tp3Recommendations: db.listTp3Recommendations(),
     tp3RecommendationEmails: db.listAllTp3RecommendationEmails(),
     tp3RecommendationOwnerEmails: db.listAllTp3RecommendationOwnerEmails(),
+    levelHitEmails: db.listAllLevelHitEmails(),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));
@@ -908,6 +923,36 @@ app.post('/owner/tp3-recommendations/:id/owner-email/resend', auth.requireOwner,
     : rows.every((r) => r.status === 'sent')
       ? 'Owner TP3 email sent to every configured Owner address.'
       : 'Check the Owner email rows: pending or failed has NOT sent.';
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+
+// Private Owner price-hit email resends (Five Nine level tracking):
+// one recipient row, or every configured recipient for one hit level
+// of one signal (the second also picks up recipients configured after
+// the hit). Sent rows are never resent. Owner-only — a hit email never
+// goes to a buyer.
+app.post('/owner/level-hit-emails/:id/resend', auth.requireOwner, async (req, res) => {
+  const before = db.getLevelHitEmail(Number(req.params.id));
+  if (!before) return res.redirect('/owner?error=' + encodeURIComponent('Price-hit Owner email not found.'));
+  if (before.status === 'sent') return res.redirect('/owner?notice=' + encodeURIComponent('That price-hit Owner email was already sent — it was not sent again.'));
+  const after = await levelHitEmails.resendEmail(before.id);
+  const msg = after && after.status === 'sent' ? 'Price-hit Owner email sent.'
+    : `Price-hit Owner email still ${after ? after.status : 'pending'} — it has NOT sent.`;
+  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+app.post('/owner/signals/:id/level-hits/:level/resend', auth.requireOwner, async (req, res) => {
+  const signal = db.getSignal(Number(req.params.id));
+  const level = String(req.params.level || '');
+  if (!signal) return res.redirect('/owner?error=' + encodeURIComponent('Signal not found.'));
+  if (!['tp1', 'tp2', 'sl'].includes(level)) return res.redirect('/owner?error=' + encodeURIComponent('Unknown price-hit level.'));
+  const hitAt = level === 'tp1' ? signal.tp1_hit_at : level === 'tp2' ? signal.tp2_hit_at : signal.sl_hit_at;
+  if (!hitAt) return res.redirect('/owner?notice=' + encodeURIComponent('That level has not been hit yet — nothing was sent.'));
+  const rows = await levelHitEmails.notifyHit(signal.id, level);
+  const msg = !rows.length
+    ? 'Price-hit Owner email still pending — it has NOT sent (owner email not configured).'
+    : rows.every((r) => r.status === 'sent')
+      ? 'Price-hit Owner email sent to every configured Owner address.'
+      : 'Check the price-hit email rows: pending or failed has NOT sent.';
   return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 

@@ -158,18 +158,34 @@ async function getPrices() {
   return data;
 }
 
-/** Mark open signals won/lost when the live price touches TP or SL.
- * Legacy hand-typed signals only: a three-target Five Nine Entry signal
- * (tp1/tp2 set) is NEVER closed by price here — its take_profit column
- * only mirrors TP1 for the old schema, and the owner closes it by hand
- * (Mark won / Mark lost / Close) so its buyers get the closing email. */
+/** Evaluate open signals against the live prices.
+ * Legacy hand-typed signals: marked won/lost when the live price
+ * touches TP or SL.
+ * Five Nine Entry signals (tp1/tp2 set) are NEVER closed by price here
+ * — their take_profit column only mirrors TP1 for the old schema, and
+ * the owner closes them by hand (Mark won / Mark lost / Close) so its
+ * buyers get the closing email. For those, price evaluation is
+ * record-only Owner tracking: the first touch of TP1, TP2 and the stop
+ * loss is stored (db.recordSignalLevelHits) so the owner can see in
+ * the Owner view when each level was hit. Status, closing emails and
+ * the TP3 / TP2-floor logic are never touched by a hit.
+ * Returns the FIRST hits recorded by this call as
+ * [{ signalId, level }] (level: 'tp1' | 'tp2' | 'sl') so the caller can
+ * notify the owner once per level (src/level-hit-email.js); a level
+ * already recorded by an earlier call is never returned again. */
 function evaluateSignals(db, prices) {
   const byPair = Object.fromEntries(prices.map((p) => [p.pair, p.price]));
   const open = db.listSignals('open');
+  const newHits = [];
   for (const s of open) {
-    if (s.tp1 != null && s.tp2 != null) continue;
     const price = byPair[s.pair];
     if (typeof price !== 'number') continue;
+    if (s.tp1 != null && s.tp2 != null) {
+      for (const level of trackFiveNineHits(db, s, price)) {
+        newHits.push({ signalId: s.id, level });
+      }
+      continue;
+    }
     let won = false;
     let lost = false;
     if (s.direction === 'BUY') {
@@ -182,6 +198,30 @@ function evaluateSignals(db, prices) {
     if (won) db.setSignalStatus(s.id, 'won');
     else if (lost) db.setSignalStatus(s.id, 'lost');
   }
+  return newHits;
+}
+
+/** Direction-aware first-hit check for one open Five Nine Entry signal.
+ * BUY: a take profit is hit at or above its level, the stop loss at or
+ * below it; SELL is the inverse. Each level is judged on its own, so a
+ * stop-loss hit is still recorded after a take-profit hit (and the
+ * reverse). Recording only — the signal stays open. Returns the levels
+ * whose FIRST hit this call recorded (their *_hit_at was still null on
+ * the snapshot the caller read), so the owner can be notified once. */
+function trackFiveNineHits(db, s, price) {
+  let hits;
+  if (s.direction === 'BUY') {
+    hits = { tp1: price >= s.tp1, tp2: price >= s.tp2, sl: price <= s.stop_loss };
+  } else {
+    hits = { tp1: price <= s.tp1, tp2: price <= s.tp2, sl: price >= s.stop_loss };
+  }
+  if (!(hits.tp1 || hits.tp2 || hits.sl)) return [];
+  db.recordSignalLevelHits(s.id, hits);
+  const fresh = [];
+  if (hits.tp1 && s.tp1_hit_at == null) fresh.push('tp1');
+  if (hits.tp2 && s.tp2_hit_at == null) fresh.push('tp2');
+  if (hits.sl && s.sl_hit_at == null) fresh.push('sl');
+  return fresh;
 }
 
 /** Live pips for an open signal at the given price (positive = in profit). */
@@ -192,4 +232,4 @@ function pipsFor(signal, price) {
   return Math.round((diff / pip) * 10) / 10;
 }
 
-module.exports = { PAIRS, getPrices, evaluateSignals, pipsFor, crossRate };
+module.exports = { PAIRS, getPrices, evaluateSignals, trackFiveNineHits, pipsFor, crossRate };
