@@ -910,10 +910,11 @@
       if (isStandalone() || stored(INSTALLED_KEY)) { hideAllInstallUi(); return; }
       // The button is permanent (except installed / standalone).
       if (row) row.hidden = false;
-      // The banner is a mobile-only, one-line nudge: it shows when an
+      // The banner is a one-line nudge on every screen size, phones
+      // and computers alike (owner order 2026-12-19): it shows when an
       // install is actually possible and it has not been dismissed.
       if (banner) {
-        banner.hidden = !(isMobile() && !stored(DISMISS_KEY) && (deferredPrompt !== null || isIosSafari()));
+        banner.hidden = !(!stored(DISMISS_KEY) && (deferredPrompt !== null || isIosSafari()));
       }
     }
     function showIosCard() {

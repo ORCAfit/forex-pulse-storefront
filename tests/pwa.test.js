@@ -71,6 +71,31 @@ test('service worker: pages and API are network-only, never cached', () => {
   }
 });
 
+test('install banner shows on desktop too — no mobile-width gate (owner order 2026-12-19)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const block = src.slice(src.indexOf('initPwaInstall'), src.indexOf('initAppLandingInstall'));
+  assert.ok(block.length > 0, 'homepage install block found');
+  // The banner visibility rule must not be gated on screen width.
+  const rule = block.split('\n').find((l) => l.includes('banner.hidden = !'));
+  assert.ok(rule, 'banner visibility rule present');
+  assert.ok(!rule.includes('isMobile'), 'banner rule has no mobile-width gate: ' + rule.trim());
+  assert.ok(rule.includes('stored(DISMISS_KEY)'), 'banner still hidden once dismissed');
+  assert.ok(rule.includes('deferredPrompt !== null'), 'banner still needs a captured install prompt');
+  assert.ok(rule.includes('isIosSafari()'), 'banner still shows for iOS Safari manual install');
+  // Installed / standalone still hide every piece of install UI.
+  assert.ok(block.includes('if (isStandalone() || stored(INSTALLED_KEY)) { hideAllInstallUi(); return; }'),
+    'standalone or installed flag hides all install UI');
+  assert.ok(block.includes("window.addEventListener('appinstalled'"), 'appinstalled listener present');
+  const onInstalled = block.slice(block.indexOf("window.addEventListener('appinstalled'"));
+  assert.ok(onInstalled.includes('hideAllInstallUi()'), 'appinstalled hides all install UI');
+  // Dismissal is still remembered across visits.
+  assert.ok(block.includes("store(DISMISS_KEY)"), 'banner close stores the dismissal');
+});
+
+test('service worker cache version was bumped for the changed app.js', () => {
+  assert.ok(pwa.SERVICE_WORKER_SOURCE.includes('4xpulse-static-v3'), 'static cache is v3');
+});
+
 function homepageHtml() {
   return views.publicPage({
     prices: [], updatedAt: new Date('2026-12-19T10:00:00Z'), signals: [],
