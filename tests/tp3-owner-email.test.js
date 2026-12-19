@@ -53,7 +53,9 @@ test('no replacement, no buyers: both Owner recipients once, ack stays buyer-onl
   const s=signal('OWA/AAA'); first=await svc.handleSignal(s.id,outside);
   assert.equal(first.status,'ready'); assert.equal(first.release_reason,'no_replacement'); bothSent(first);
   assert.equal(svc.acknowledgement(first),'tp3_no_buyers'); // owner sent != buyer sent
-  assert.equal(db.getSignal(s.id).status,'open');
+  // TP3 release auto-marks the signal won (2026-12-19 rule).
+  assert.equal(db.getSignal(s.id).status,'won');
+  assert.equal(db.getSignal(s.id).auto_result,'tp3');
   assert.deepEqual(ownerSent.at(-1).buyerCounts,{total:0,sent:0,pending:0,failed:0});
   const n=ownerSent.length;
   await svc.handleSignal(s.id,outside); await svc.processDue(new Date('2026-12-20T15:00:00Z'));
@@ -79,7 +81,7 @@ test('one recipient failing blocks/resends neither buyer nor other recipient',as
   const n=ownerSent.length;
   await svc.resendOwnerEmail(rows[0].id,outside); await svc.resendOwnerEmail(rows[1].id,outside);
   assert.equal(ownerSent.length,n); // sent never resent
-  assert.equal(db.getSignal(s.id).status,'open');
+  assert.equal(db.getSignal(s.id).status,'won'); // auto-marked at release
 });
 
 test('release paths: emergency, TP2 floor, queued 6 PM, next cycle — Owner only on release',async()=>{

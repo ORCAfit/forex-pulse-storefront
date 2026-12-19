@@ -26,7 +26,9 @@ test('no replacement sends exact paid buyers once and retry dedupes', async () =
   const s=signal('EUR/USD'); order(s); order(s); order(s,false); const other=signal('GBP/USD'); order(other);
   const r=await svc.handleSignal(s.id,outside); assert.equal(r.status,'ready'); assert.equal(sent.length,2);
   await svc.handleSignal(s.id,outside); assert.equal(sent.length,2); assert.equal(svc.acknowledgement(r),'tp3_email_sent');
-  assert.equal(db.getSignal(s.id).status,'open');
+  // TP3 release auto-marks the signal won (2026-12-19 rule).
+  assert.equal(db.getSignal(s.id).status,'won');
+  assert.equal(db.getSignal(s.id).auto_result,'tp3');
 });
 test('same-pair draft holds, other pair does not, explicit release sends', async () => {
   draft('USDJPY'); const s=signal('USD/CHF'); order(s); assert.equal((await svc.handleSignal(s.id,outside)).status,'ready');
@@ -128,12 +130,12 @@ test('BUY and SELL held floors release before next cycle, exact buyers once, ret
   assert.equal(r.tp2_floor_time,'2026.12.17 01:02:03'); assert.equal(sent.length,before+2);
   await svc.handleSignal(buy.id,new Date('2026-12-17T10:01:00Z'),floorAt(99));
   assert.equal(sent.length,before+2); assert.equal(db.getTp3Recommendation(r.id).tp2_floor_price,101.6);
-  assert.equal(db.getSignal(buy.id).status,'open');
+  assert.equal(db.getSignal(buy.id).status,'won'); // auto-marked at floor release
 
   const sell=heldSignal('FLB/BBB',{direction:'SELL',stop:100.5,tp1:99.2,tp2:98.4,tp3Price:97.6});
   r=await svc.handleSignal(sell.id,outside); assert.equal(r.status,'held');
   r=await svc.handleSignal(sell.id,new Date('2026-12-17T10:00:00Z'),floorAt(98.4));
-  assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor'); assert.equal(db.getSignal(sell.id).status,'open');
+  assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor'); assert.equal(db.getSignal(sell.id).status,'won');
 });
 
 test('gap through floor releases; next cycle first wins and later floor dedupes', async () => {

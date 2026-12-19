@@ -125,6 +125,12 @@ db.exec(`
     tp1: 'REAL', tp2: 'REAL', tp3_status: 'TEXT', tp3_price: 'REAL',
     tp3_time: 'TEXT', timeframe: 'TEXT', source: 'TEXT',
     tp1_hit_at: 'TEXT', tp2_hit_at: 'TEXT', sl_hit_at: 'TEXT',
+    // Which automatic finish line closed the signal ('tp3' or 'sl'),
+    // set only by the 2026-12-19 auto won/lost recording; NULL for
+    // hand-closed and still-open signals. The TP3 email paths use it to
+    // tell a TP3-closed signal (its TP3 emails stay live) from a
+    // hand-closed one (the closing email supersedes them).
+    auto_result: 'TEXT',
   };
   for (const [name, type] of Object.entries(add)) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE signals ADD COLUMN ${name} ${type}`);
@@ -311,6 +317,21 @@ function setSignalStatus(id, status) {
   const ts = nowIso();
   db.prepare('UPDATE signals SET status = ?, updated_at = ?, closed_at = ? WHERE id = ?')
     .run(status, ts, status === 'open' ? null : ts, id);
+  return getSignal(id);
+}
+
+// Automatic won/lost recording (owner's rule, 2026-12-19): the TP3
+// flip marks a Five Nine signal 'won' (source 'tp3', from
+// src/tp3-recommendation.js after its emails are attempted) and the
+// first stop-loss hit marks it 'lost' (source 'sl', from
+// src/prices.js). First finish line crossed decides: the UPDATE only
+// lands while the signal is still open, so an already-finished or
+// hand-closed signal is never touched. Manual closes go through
+// setSignalStatus and leave auto_result NULL.
+function autoMarkSignalResult(id, status, source) {
+  const ts = nowIso();
+  db.prepare("UPDATE signals SET status = ?, auto_result = ?, updated_at = ?, closed_at = ? WHERE id = ? AND status = 'open'")
+    .run(status, source, ts, ts, id);
   return getSignal(id);
 }
 
@@ -892,7 +913,7 @@ function setLevelHitEmailResult(id, status, error, now) {
 }
 
 module.exports = {
-  db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, deleteSignal,
+  db, nowIso, createSignal, getSignal, listSignals, setSignalStatus, autoMarkSignalResult, deleteSignal,
   recordSignalLevelHits,
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
   markOrderPaid, setOrderEmailStatus, listOrders, countWonLost, pairWinLoss,

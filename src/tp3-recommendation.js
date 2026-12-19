@@ -114,7 +114,13 @@ function createTp3RecommendationService({ db, mail }) {
     const signal = db.getSignal(row.signal_id);
     const order = db.getOrder(row.order_id);
     if (!recommendation || recommendation.status !== 'ready' || !signal ||
-        signal.status !== 'open' || !order || order.status !== 'paid') return row;
+        !order || order.status !== 'paid') return row;
+    // A hand-closed signal supersedes this email (the buyer got the
+    // closing email instead). A signal the TP3 flip itself auto-marked
+    // 'won' (auto_result 'tp3') does NOT: its TP3 emails were attempted
+    // in the same processing that flipped the status, and a pending or
+    // failed row stays resendable exactly as before the auto-mark.
+    if (signal.status !== 'open' && signal.auto_result !== 'tp3') return row;
     const result = await mail.sendTp3RecommendationEmail({
       buyerName: order.buyer_name, buyerEmail: order.buyer_email, signal,
     });
@@ -197,6 +203,16 @@ function createTp3RecommendationService({ db, mail }) {
     // Owner last, so its buyer-email counts are the send-time counts —
     // and still sent when there are no paid buyers at all.
     await attemptOwnerEmails(recommendation.id, now);
+    // Auto-record the win (owner's rule, 2026-12-19): TP3 is the flip —
+    // when TP3 hits, the signal is a win. The buyer and Owner TP3 emails
+    // above are created and attempted FIRST, while the signal is still
+    // open, and only then is the status flipped, so the flip can never
+    // suppress them. From here the signal sits in Past results like a
+    // hand-marked one; a later stop-loss touch changes nothing because
+    // price evaluation only ever looks at open signals. The owner's
+    // manual Mark won / Mark lost / Close controls are untouched.
+    const fresh = db.getSignal(recommendation.signal_id);
+    if (fresh && fresh.status === 'open') db.autoMarkSignalResult(fresh.id, 'won', 'tp3');
     return db.getTp3Recommendation(recommendation.id);
   }
 

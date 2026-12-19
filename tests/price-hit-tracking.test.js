@@ -1,10 +1,12 @@
 'use strict';
 // Owner-only price-hit tracking for published Five Nine Entry signals:
 // the first touch of TP1, TP2 and the stop loss is recorded from the
-// live prices, record-only. The signal is never closed by a hit, no
-// buyer closing email is created, and nothing about the tracking is
-// rendered outside the Owner view. Each test uses its own pair so the
-// shared test database cannot cross-talk between tests.
+// live prices. TP1/TP2 hits are record-only; the FIRST stop-loss hit
+// auto-marks the signal 'lost' (owner's rule, 2026-12-19 — the mirror
+// of the TP3 flip auto-marking 'won'). No buyer closing email is
+// created by a hit, and nothing about the tracking is rendered outside
+// the Owner view. Each test uses its own pair so the shared test
+// database cannot cross-talk between tests.
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-hit-tracking-'));
 process.env.DATABASE_PATH = path.join(dir, 'test.db');
@@ -74,7 +76,9 @@ test('BUY: stop loss hit recorded on its own', () => {
   assert.ok(after.sl_hit_at);
   assert.equal(after.tp1_hit_at, null);
   assert.equal(after.tp2_hit_at, null);
-  assert.equal(after.status, 'open');
+  // First SL hit auto-marks the signal lost (2026-12-19 rule).
+  assert.equal(after.status, 'lost');
+  assert.ok(after.closed_at);
 });
 
 test('levels are independent: an SL hit is still recorded after a TP1 hit', () => {
@@ -86,7 +90,8 @@ test('levels are independent: an SL hit is still recorded after a TP1 hit', () =
   assert.deepEqual(hits, [{ signalId: s.id, level: 'sl' }]);
   const after = db.getSignal(s.id);
   assert.ok(after.tp1_hit_at && after.sl_hit_at);
-  assert.equal(after.status, 'open');
+  // The TP1 hit left it open; the later SL hit auto-marked it lost.
+  assert.equal(after.status, 'lost');
 });
 
 test('SELL: direction-aware hits for TP1, TP2 and SL', () => {
@@ -99,7 +104,7 @@ test('SELL: direction-aware hits for TP1, TP2 and SL', () => {
   assert.deepEqual(evaluate('AUD/JPY', 104.6), [{ signalId: s.id, level: 'sl' }]);
   const after = db.getSignal(s.id);
   assert.ok(after.tp1_hit_at && after.tp2_hit_at && after.sl_hit_at);
-  assert.equal(after.status, 'open');
+  assert.equal(after.status, 'lost');
   assert.equal(closingEmailCount(), 0);
 });
 

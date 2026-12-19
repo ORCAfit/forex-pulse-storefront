@@ -85,7 +85,7 @@ test('ingest: TP3 holds, bogus/partial floor generic 400, valid floor releases o
     assert.deepEqual(r.body,{ok:true,status:'published',site_status:'tp2_floor_email_pending'}); // no SMTP
     let rec=db.getTp3RecommendationForSignal(signalId);
     assert.equal(rec.status,'ready'); assert.equal(rec.release_reason,'tp2_floor');
-    assert.equal(rec.tp2_floor_price,1.116); assert.equal(db.getSignal(signalId).status,'open');
+    assert.equal(rec.tp2_floor_price,1.116); assert.equal(db.getSignal(signalId).status,'won'); // auto-marked at release
     assert.equal(db.listTp3RecommendationEmails(rec.id).length,1);
     assert.equal(db.listTp3RecommendationEmails(rec.id)[0].status,'pending');
     const attempts=db.listTp3RecommendationEmails(rec.id)[0].attempts;

@@ -1,0 +1,136 @@
+'use strict';
+// Automatic won/lost recording for Five Nine signals (owner's rule,
+// 2026-12-19): the TP3 flip marks the signal 'won'; the first stop-loss
+// hit marks it 'lost'; first finish line crossed decides. TP1/TP2 hits
+// never close it. TP3 emails are attempted in the same processing,
+// before the status flip, and a pending TP3 buyer email stays
+// resendable after the auto-mark. Manual closes are never touched and
+// never get an auto_result. Fake mail only; temp DB.
+const fs = require('fs'); const os = require('os'); const path = require('path');
+process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fp-autoresult-')), 'test.db');
+for (const k of Object.keys(process.env)) if (/^(SMTP_|OWNER_EMAIL$)/.test(k)) delete process.env[k];
+const test = require('node:test'); const assert = require('node:assert/strict');
+const db = require('../src/db');
+const prices = require('../src/prices');
+const { createTp3RecommendationService } = require('../src/tp3-recommendation');
+
+let behavior = () => ({ sent: true });
+const buyerSent = []; const ownerSent = [];
+const mail = {
+  sendTp3RecommendationEmail: async (x) => { const r = behavior(x); if (r.sent) buyerSent.push(x); return r; },
+  sendTp3RecommendationOwnerEmail: async (x) => { const r = behavior(x); if (r.sent) ownerSent.push(x); return r; },
+  ownerEmailRecipients: () => ['owner@example.test'],
+};
+const svc = createTp3RecommendationService({ db, mail });
+const outside = new Date('2026-12-16T15:00:00Z'); // Wed 10 AM ET, outside the posting window
+
+let seq = 0;
+function signal(pair, opts = {}) {
+  const ts = '2026-12-01T22:00:00.000Z';
+  const r = db.db.prepare(`INSERT INTO signals (pair,direction,entry,take_profit,stop_loss,status,created_at,updated_at,tp1,tp2,tp3_status,tp3_price,tp3_time,timeframe,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(pair, opts.direction || 'BUY', opts.entry ?? 100, opts.tp1 ?? 100.8, opts.stop ?? 99.5, 'open', ts, ts,
+      opts.tp1 ?? 100.8, opts.tp2 ?? 101.6, opts.tp3 || 'waiting',
+      opts.tp3Price ?? 101.2, '2026.12.16 00:00:00', 'D1', 'five_nine_entry');
+  return db.getSignal(r.lastInsertRowid);
+}
+function order(s) {
+  seq++;
+  const o = db.createOrder({ signalId: s.id, buyerName: 'Buyer ' + seq, buyerEmail: `b${seq}@example.test`, accessToken: 'tok' + seq });
+  db.markOrderPaid(o.id, 'pi');
+  return db.getOrder(o.id);
+}
+const evaluate = (pair, price) => prices.evaluateSignals(db, [{ pair, price }]);
+
+test('TP3 flip on an open signal: emails attempted, then auto-marked won', async () => {
+  behavior = () => ({ sent: true });
+  const s = signal('EUR/USD', { tp3: 'flipped' }); order(s);
+  const b0 = buyerSent.length, o0 = ownerSent.length;
+  const rec = await svc.handleSignal(s.id, outside);
+  assert.equal(rec.status, 'ready');
+  assert.equal(buyerSent.length, b0 + 1); // buyer TP3 email attempted in the same processing
+  assert.equal(ownerSent.length, o0 + 1); // owner TP3 email attempted too
+  const after = db.getSignal(s.id);
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, 'tp3');
+  assert.ok(after.closed_at);
+});
+
+test('pending TP3 buyer email (SMTP absent at release) stays resendable after the auto-mark', async () => {
+  behavior = () => ({ sent: false, reason: 'not_configured', error: 'email not configured' });
+  const s = signal('GBP/USD', { tp3: 'flipped' }); order(s);
+  const rec = await svc.handleSignal(s.id, outside);
+  assert.equal(rec.status, 'ready');
+  assert.equal(db.getSignal(s.id).status, 'won'); // auto-marked even though the email is only pending
+  const row = db.listTp3RecommendationEmails(rec.id)[0];
+  assert.equal(row.status, 'pending');
+  behavior = () => ({ sent: true });
+  const after = await svc.resendEmail(row.id, outside);
+  assert.equal(after.status, 'sent'); // the auto-mark did not suppress the resend
+});
+
+test('first SL hit on an open signal auto-marks it lost; TP1/TP2 alone never close it', () => {
+  const s = signal('USD/JPY', {});
+  evaluate('USD/JPY', 100.9); // past TP1 100.8
+  let after = db.getSignal(s.id);
+  assert.equal(after.status, 'open'); assert.equal(after.auto_result, null);
+  evaluate('USD/JPY', 101.7); // past TP2 101.6
+  after = db.getSignal(s.id);
+  assert.equal(after.status, 'open'); assert.equal(after.auto_result, null);
+  evaluate('USD/JPY', 99.4); // through the stop loss 99.5
+  after = db.getSignal(s.id);
+  assert.equal(after.status, 'lost');
+  assert.equal(after.auto_result, 'sl');
+  assert.ok(after.sl_hit_at); assert.ok(after.closed_at);
+});
+
+test('SL first: a later TP3 event changes nothing and creates no TP3 emails', async () => {
+  behavior = () => ({ sent: true });
+  const s = signal('AUD/JPY', {}); order(s);
+  evaluate('AUD/JPY', 99.4);
+  assert.equal(db.getSignal(s.id).status, 'lost');
+  // The flip lands afterwards (Sender retry of the TP3 event).
+  db.db.prepare("UPDATE signals SET tp3_status = 'flipped' WHERE id = ?").run(s.id);
+  const b0 = buyerSent.length, o0 = ownerSent.length;
+  const rec = await svc.handleSignal(s.id, outside);
+  assert.equal(rec, null); // no recommendation created for a non-open signal
+  assert.equal(buyerSent.length, b0);
+  assert.equal(ownerSent.length, o0);
+  const after = db.getSignal(s.id);
+  assert.equal(after.status, 'lost');
+  assert.equal(after.auto_result, 'sl');
+});
+
+test('TP3 first: a later SL touch changes nothing', async () => {
+  behavior = () => ({ sent: true });
+  const s = signal('USD/CHF', { tp3: 'flipped' }); order(s);
+  await svc.handleSignal(s.id, outside);
+  assert.equal(db.getSignal(s.id).status, 'won');
+  const hits = evaluate('USD/CHF', 99.4); // through the stop loss
+  assert.deepEqual(hits, []); // a finished signal is not even tracked
+  const after = db.getSignal(s.id);
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, 'tp3');
+  assert.equal(after.sl_hit_at, null);
+});
+
+test('manually closed signal is untouched by either trigger', async () => {
+  behavior = () => ({ sent: true });
+  const s = signal('NZD/USD', { tp3: 'flipped' }); order(s);
+  db.setSignalStatus(s.id, 'closed'); // the owner's hand, via the same db call his buttons use
+  evaluate('NZD/USD', 99.4);
+  let after = db.getSignal(s.id);
+  assert.equal(after.status, 'closed'); assert.equal(after.auto_result, null);
+  const b0 = buyerSent.length;
+  await svc.handleSignal(s.id, outside);
+  assert.equal(buyerSent.length, b0); // no TP3 emails for a hand-closed signal
+  after = db.getSignal(s.id);
+  assert.equal(after.status, 'closed'); assert.equal(after.auto_result, null);
+});
+
+test('manual Mark won keeps auto_result NULL (no auto-mark confusion)', () => {
+  const s = signal('USD/CAD', {});
+  db.setSignalStatus(s.id, 'won');
+  const after = db.getSignal(s.id);
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, null);
+});
