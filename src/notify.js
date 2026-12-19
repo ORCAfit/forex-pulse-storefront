@@ -78,33 +78,45 @@ async function postJson(url, body, timeoutMs = 10000) {
 
 let lastNotice = null; // { at, pair, telegram, discord, email } — latest attempt, for the Owner view
 
-async function postToTelegram(text) {
+// The Detailed variants return { status, error } so a caller that
+// records the outcome (the Owner app announcement below) can keep the
+// failure reason; postToTelegram/postToDiscord keep the original
+// status-string contract the signal notice has always used.
+async function postToTelegramDetailed(text) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHANNEL_ID;
-  if (!token || !chatId) return 'not_configured';
+  if (!token || !chatId) return { status: 'not_configured', error: null };
   try {
     await postJson(`https://api.telegram.org/bot${token}/sendMessage`, {
       chat_id: chatId,
       text,
       disable_web_page_preview: true,
     });
-    return 'sent';
+    return { status: 'sent', error: null };
   } catch (e) {
     console.error('Telegram notice failed:', e.message);
-    return 'failed';
+    return { status: 'failed', error: e.message };
+  }
+}
+
+async function postToTelegram(text) {
+  return (await postToTelegramDetailed(text)).status;
+}
+
+async function postToDiscordDetailed(text) {
+  const webhook = process.env.DISCORD_WEBHOOK_URL;
+  if (!webhook) return { status: 'not_configured', error: null };
+  try {
+    await postJson(webhook, { content: text });
+    return { status: 'sent', error: null };
+  } catch (e) {
+    console.error('Discord notice failed:', e.message);
+    return { status: 'failed', error: e.message };
   }
 }
 
 async function postToDiscord(text) {
-  const webhook = process.env.DISCORD_WEBHOOK_URL;
-  if (!webhook) return 'not_configured';
-  try {
-    await postJson(webhook, { content: text });
-    return 'sent';
-  } catch (e) {
-    console.error('Discord notice failed:', e.message);
-    return 'failed';
-  }
+  return (await postToDiscordDetailed(text)).status;
 }
 
 // Owner copy of the subscriber alert (owner's instruction, 2026-12-18):
@@ -188,4 +200,38 @@ function lastNoticeResult() {
   return lastNotice;
 }
 
-module.exports = { configured, noticeText, postSignalNotice, lastNoticeResult, postToEmailSubscribers, ALERT_OWNER_COPY_EMAIL };
+// Owner app announcement (owner order, 2026-12-19): the Owner page's
+// "Post app link to Telegram & Discord" button sends this one fixed
+// message through the same two channels as the 5 PM signal notices.
+// It is sent ONLY when the owner presses the button — never
+// automatically — and every press is recorded per channel in
+// app_announcements (src/db.js), so the Owner page shows the last
+// result and a repeat press is a deliberate new post on the record,
+// never a silent duplicate. A channel that is not configured reports
+// 'not_configured' and never blocks the other channel. Never throws.
+// deps is a test seam.
+const APP_ANNOUNCEMENT_TEXT = '📲 The Forex Pulse app is here. Get daily D1 signals right on your phone — install it free: https://4xpulse.com/app';
+
+async function postAppAnnouncement(deps) {
+  const tg = (deps && deps.postToTelegramDetailed) || postToTelegramDetailed;
+  const dc = (deps && deps.postToDiscordDetailed) || postToDiscordDetailed;
+  const dbx = (deps && deps.db) || db;
+  const attempt = async (fn) => {
+    try { return await fn(APP_ANNOUNCEMENT_TEXT); }
+    catch (e) { return { status: 'failed', error: e.message }; }
+  };
+  const [telegram, discord] = await Promise.all([attempt(tg), attempt(dc)]);
+  for (const [channel, r] of [['telegram', telegram], ['discord', discord]]) {
+    const error = r.status === 'failed' ? String(r.error || 'unknown error').slice(0, 300) : null;
+    if (r.status === 'failed') console.error(`App announcement to ${channel} failed:`, error);
+    try {
+      dbx.recordAppAnnouncement({ channel, status: r.status, error });
+    } catch (e) {
+      console.error(`App announcement record for ${channel} failed:`, e.message);
+    }
+  }
+  console.log(`App announcement: Telegram ${telegram.status}, Discord ${discord.status}.`);
+  return { telegram: telegram.status, discord: discord.status };
+}
+
+module.exports = { configured, noticeText, postSignalNotice, lastNoticeResult, postToEmailSubscribers, ALERT_OWNER_COPY_EMAIL, postToTelegram, postToDiscord, postToTelegramDetailed, postToDiscordDetailed, postAppAnnouncement, APP_ANNOUNCEMENT_TEXT };

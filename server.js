@@ -799,6 +799,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     tp3RecommendationEmails: db.listAllTp3RecommendationEmails(),
     tp3RecommendationOwnerEmails: db.listAllTp3RecommendationOwnerEmails(),
     levelHitEmails: db.listAllLevelHitEmails(),
+    appAnnouncements: db.getLatestAppAnnouncements(),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));
@@ -822,6 +823,18 @@ app.post('/owner/signals', auth.requireOwner, (req, res) => {
   // Fire and forget — a notice failure must never block posting the signal.
   notify.postSignalNotice(signal).catch((e) => console.error('Signal notice failed:', e.message));
   res.redirect('/owner?notice=' + encodeURIComponent(`${direction} signal for ${pair} posted.`));
+});
+
+// Owner-only: announce the installable app to Telegram + Discord with
+// one fixed message (src/notify.js postAppAnnouncement). Sent only on
+// this deliberate press — every press posts again and is recorded per
+// channel in app_announcements, with the last result shown in the
+// Owner view under the button. Never part of the automatic signal
+// notice flow, and never on a public page.
+app.post('/owner/announce-app', auth.requireOwner, async (req, res) => {
+  const r = await notify.postAppAnnouncement();
+  const word = (s) => (s === 'sent' ? 'posted' : s === 'not_configured' ? 'not configured' : 'FAILED');
+  res.redirect('/owner?notice=' + encodeURIComponent(`App announcement — Telegram: ${word(r.telegram)} · Discord: ${word(r.discord)}.`));
 });
 
 // --- Manual closing + closing emails ---------------------------------------

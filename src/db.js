@@ -108,6 +108,19 @@ db.exec(`
     email_status TEXT NOT NULL DEFAULT 'none',
     error TEXT
   );
+  -- Owner app announcements (2026-12-19): one row per channel per
+  -- press of the Owner "Post app link to Telegram & Discord" button
+  -- (src/notify.js postAppAnnouncement), so every deliberate post is on
+  -- record with its per-channel outcome and the Owner page can show
+  -- the last result under the button. status mirrors the notify
+  -- channel results: sent | failed | not_configured.
+  CREATE TABLE IF NOT EXISTS app_announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel TEXT NOT NULL CHECK (channel IN ('telegram','discord')),
+    status TEXT NOT NULL CHECK (status IN ('sent','failed','not_configured')),
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
   -- Self-watch state (Build Three, 2026-12-19): one row per watched
   -- check with its last known status, so a failure alerts the owner
   -- once on the OK -> bad transition (and once on recovery) and a
@@ -570,6 +583,30 @@ function listDbBackups(limit = 14) {
   return db.prepare('SELECT * FROM db_backups ORDER BY id DESC LIMIT ?').all(limit);
 }
 
+// --- Owner app announcements (2026-12-19) -------------------------------
+// One row per channel per press of the Owner app-announce button,
+// written by src/notify.js postAppAnnouncement. The Owner page shows
+// the latest row per channel under the button.
+function recordAppAnnouncement({ channel, status, error }) {
+  const r = db.prepare(
+    'INSERT INTO app_announcements (channel, status, error, created_at) VALUES (?,?,?,?)'
+  ).run(channel, status, error || null, nowIso());
+  return db.prepare('SELECT * FROM app_announcements WHERE id = ?').get(r.lastInsertRowid);
+}
+
+function listAppAnnouncements(limit = 10) {
+  return db.prepare('SELECT * FROM app_announcements ORDER BY id DESC LIMIT ?').all(limit);
+}
+
+function getLatestAppAnnouncements() {
+  const rows = db.prepare(
+    'SELECT * FROM app_announcements WHERE id IN (SELECT MAX(id) FROM app_announcements GROUP BY channel)'
+  ).all();
+  const latest = { telegram: null, discord: null };
+  for (const row of rows) latest[row.channel] = row;
+  return latest;
+}
+
 // --- Self-watch state (Build Three, 2026-12-19) --------------------------
 function getWatchState(checkId) {
   return db.prepare('SELECT * FROM watch_state WHERE check_id = ?').get(checkId) || null;
@@ -1006,5 +1043,6 @@ module.exports = {
   syncLevelHitEmails, listLevelHitEmails, listAllLevelHitEmails,
   getLevelHitEmail, setLevelHitEmailResult,
   recordDbBackup, updateDbBackupEmail, getLatestDbBackup, listDbBackups,
+  recordAppAnnouncement, listAppAnnouncements, getLatestAppAnnouncements,
   getWatchState, setWatchState,
 };

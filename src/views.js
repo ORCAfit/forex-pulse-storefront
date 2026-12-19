@@ -863,13 +863,25 @@ function tp3RecommendationsSection(rows, emails, ownerEmails) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails, levelHitEmails, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, notice, error }) {
   const hitEmailsByKey = {};
   for (const e of levelHitEmails || []) {
     const k = `${e.signal_id}:${e.level}`;
     (hitEmailsByKey[k] = hitEmailsByKey[k] || []).push(e);
   }
   const pairOptions = PAIRS.map((p) => `<option value="${esc(p.pair)}">${esc(p.pair)}</option>`).join('');
+  // Last app announcement per channel (app_announcements rows, latest
+  // first per channel — see db.getLatestAppAnnouncements). Shown under
+  // the Announce the app button so the outcome of the last press —
+  // posted, not configured, or failed — is on the record.
+  const appAnn = appAnnouncements || {};
+  const appAnnLine = (label, row) => {
+    if (!row) return '';
+    const when = `${fmtTime(row.created_at)} (New York)`;
+    if (row.status === 'sent') return `<p class="fine">${label}: <b>Posted</b> — ${when}</p>`;
+    if (row.status === 'not_configured') return `<p class="fine">${label}: <b>Not configured</b> — ${when}</p>`;
+    return `<p class="fine">${label}: <b>Failed</b> — ${when}${row.error ? ` — ${esc(String(row.error).slice(0, 160))}` : ''}</p>`;
+  };
   const openSignals = signals.filter((s) => s.status === 'open');
   const history = signals.filter((s) => s.status !== 'open');
   const signalRow = (s, isOpen) => `<tr>
@@ -912,6 +924,13 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
   <table class="tbl"><thead><tr><th>Check</th><th>Status</th><th>Detail</th></tr></thead><tbody>
   ${storeHealth.checks.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.status === 'ok' ? '<span class="tag tag-won">OK</span>' : '<span class="tag tag-lost">Needs attention</span>'}</td><td>${esc(c.detail)}</td></tr>`).join('')}
   </tbody></table>` : '<p class="empty">Store health check unavailable — try reloading this page.</p>'}
+</section>
+
+<section class="card">
+  <h2>Announce the app</h2>
+  <p class="fine">Post the app install link to your Telegram channel and your Discord announcements — one fixed message, sent only when you press the button below. Every press is a new post and is recorded, with the last result shown under the button. Owner-only: this block never appears on a public page.</p>
+  <form method="post" action="/owner/announce-app" onsubmit="return confirm('Post the app link to Telegram and Discord now?')"><button class="btn" type="submit">Post app link to Telegram & Discord</button></form>
+  ${appAnn.telegram || appAnn.discord ? appAnnLine('Telegram', appAnn.telegram) + appAnnLine('Discord', appAnn.discord) : '<p class="fine">No app announcement posted yet.</p>'}
 </section>
 
 ${fiveNineDraftsSection(fiveNineDrafts)}
