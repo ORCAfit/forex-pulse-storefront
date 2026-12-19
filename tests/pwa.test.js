@@ -11,7 +11,7 @@ const test = require('node:test'); const assert = require('node:assert/strict');
 const pwa = require('../src/pwa');
 const views = require('../src/views');
 
-const BANNER_TEXT = 'Get the Forex Pulse app — tap to install';
+const BANNER_TEXT = 'Get the Forex Pulse app for your phone or computer — tap to install';
 const BUTTON_TEXT = 'Install the 4xPulse app';
 
 test('manifest carries the app identity, display mode and brand colors', () => {

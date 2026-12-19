@@ -11,7 +11,7 @@ process.env.DATABASE_PATH = path.join(dir, 'test.db');
 const test = require('node:test'); const assert = require('node:assert/strict');
 const views = require('../src/views');
 
-const BANNER_TEXT = 'Get the Forex Pulse app — tap to install';
+const BANNER_TEXT = 'Get the Forex Pulse app for your phone or computer — tap to install';
 const BUTTON_TEXT = 'Install the 4xPulse app';
 
 test('/app page carries the icon, name, invite line and ONE install button', () => {

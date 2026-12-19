@@ -495,7 +495,7 @@ function tutorialSection() {
 // The banner line wording is the owner's exact choice.
 function installBanner() {
   return `<div class="pwa-banner" id="pwa-banner" hidden>
-  <button type="button" class="pwa-banner-main" id="pwa-banner-install">Get the Forex Pulse app — tap to install</button>
+  <button type="button" class="pwa-banner-main" id="pwa-banner-install">Get the Forex Pulse app for your phone or computer — tap to install</button>
   <button type="button" class="pwa-banner-close" id="pwa-banner-close" aria-label="Dismiss the app install banner">&times;</button>
 </div>
 <div class="pwa-ios-card" id="pwa-ios-card" hidden>
