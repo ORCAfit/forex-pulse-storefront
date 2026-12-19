@@ -150,6 +150,34 @@ function signalAlertEmailHtml({ signal }) {
     </div>`;
 }
 
+// Nightly database backup email (Build Two, 2026-12-19): the SQLite
+// snapshot rides as an attachment to the owner's own recipients only,
+// so a copy always exists off the site in his mailbox. The date is in
+// the subject. Same not-configured behaviour as every other send here.
+async function sendDbBackupEmail({ toEmail, filename, filePath, dateLabel, sizeBytes }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured' };
+  const sizeNote = sizeBytes != null ? ` (${Math.max(1, Math.round(sizeBytes / 1024))} KB)` : '';
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: toEmail,
+      subject: `4xPulse database backup — ${dateLabel}`,
+      html: `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">4xPulse — nightly database backup</h2>
+      <p>The nightly snapshot of the 4xPulse database is attached: <b>${filename}</b>${sizeNote}.</p>
+      <p>Keep this email — it is the off-site copy. A rotation of the last 7 snapshots is also kept on the site disk.</p>
+      <p>— 4xPulse</p>
+    </div>`,
+      attachments: [{ filename, path: filePath }],
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
 async function sendSignalAlertEmail({ toEmail, signal }) {
   const t = transporter();
   if (!t) return { sent: false, reason: 'not_configured' };
@@ -375,7 +403,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   }
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

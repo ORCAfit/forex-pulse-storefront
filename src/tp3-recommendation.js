@@ -336,4 +336,4 @@ function createTp3RecommendationService({ db, mail }) {
   return { handleSignal, processDue, release, resendEmail, resendOwnerEmail, resendOwnerEmails, cancelForManualClose, acknowledgement };
 }
 
-module.exports = { createTp3RecommendationService, postingWindowRecheck, nextCycleRelease, newYorkParts };
+module.exports = { createTp3RecommendationService, postingWindowRecheck, nextCycleRelease, newYorkParts, newYorkTimeToUtc };

@@ -123,6 +123,44 @@ function checkNotices(notify, db) {
   return { id: 'notices', label: '5 PM signal notices (Telegram / Discord)', status, detail: detail.join(' ') };
 }
 
+function checkDbBackup(db) {
+  let latest = null;
+  try { latest = db.getLatestDbBackup(); } catch (_) { /* treated as no backup below */ }
+  if (!latest) {
+    return {
+      id: 'db_backup', label: 'Nightly database backup', status: 'warning',
+      detail: 'No database backup has run yet — the first snapshot runs tonight at 11:30 PM New York time and is emailed to the owner.',
+    };
+  }
+  const when = new Date(latest.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
+  if (latest.status !== 'ok') {
+    return {
+      id: 'db_backup', label: 'Nightly database backup', status: 'warning',
+      detail: `The last backup FAILED (${when} New York)${latest.error ? `: ${latest.error}` : ''}. The snapshot did not complete — check the disk and the server log.`,
+    };
+  }
+  const ageMs = Date.now() - new Date(latest.created_at).getTime();
+  if (ageMs > 36 * 60 * 60 * 1000) {
+    return {
+      id: 'db_backup', label: 'Nightly database backup', status: 'warning',
+      detail: `The last successful backup is over 36 hours old (${when} New York). The nightly 11:30 PM run may have been missed — check the server log.`,
+    };
+  }
+  if (latest.email_status !== 'sent') {
+    const why = latest.email_status === 'not_configured' ? 'email is not configured'
+      : latest.email_status === 'none' ? 'no owner recipient is configured'
+      : `the backup email ${latest.email_status}`;
+    return {
+      id: 'db_backup', label: 'Nightly database backup', status: 'warning',
+      detail: `Snapshot OK (${when} New York, kept on the disk), but the off-site email copy did not go out: ${why}${latest.error ? ` (${latest.error})` : ''}.`,
+    };
+  }
+  return {
+    id: 'db_backup', label: 'Nightly database backup', status: 'ok',
+    detail: `Last backup ${when} New York — snapshot kept on disk (last 7) and emailed to the owner.`,
+  };
+}
+
 function checkFiveNineEntry() {
   if (!fiveNine.ingestConfigured()) {
     return {
@@ -150,6 +188,7 @@ async function getStoreHealth({ stripe, mail, db, notify }) {
       checkEmail(db, mail),
       checkNotices(notify, db),
       checkFiveNineEntry(),
+      checkDbBackup(db),
     ];
     const result = { generatedAt: new Date().toISOString(), checks };
     cache = { at: Date.now(), result };
@@ -160,4 +199,4 @@ async function getStoreHealth({ stripe, mail, db, notify }) {
   }
 }
 
-module.exports = { getStoreHealth };
+module.exports = { getStoreHealth, checkDbBackup };

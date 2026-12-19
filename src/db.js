@@ -96,6 +96,18 @@ db.exec(`
     unsubscribed_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_alert_subscribers_active ON alert_subscribers(active);
+  -- Nightly database backups (Build Two, 2026-12-19): one row per
+  -- backup run — snapshot outcome plus the owner-email outcome — so a
+  -- failure is visible in the Owner Store health area, never silent.
+  CREATE TABLE IF NOT EXISTS db_backups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    filename TEXT,
+    size_bytes INTEGER,
+    status TEXT NOT NULL CHECK (status IN ('ok','failed')),
+    email_status TEXT NOT NULL DEFAULT 'none',
+    error TEXT
+  );
   -- Visitor counting (aggregate counts only — no cookies, no personal
   -- data, no IP addresses, no fingerprinting). One row per metric per
   -- day (ET), so the weekly check can read totals without any passkey.
@@ -522,6 +534,31 @@ function deleteAlertSubscriber(id) {
   db.prepare('DELETE FROM alert_subscribers WHERE id = ?').run(id);
 }
 
+// --- Nightly database backups (Build Two, 2026-12-19) -------------------
+// One row per backup run, written by src/db-backup.js. Store health
+// reads the latest row, so a failed snapshot or a failed backup email
+// is visible to the owner instead of silent.
+function recordDbBackup({ filename, sizeBytes, status, emailStatus, error }) {
+  const r = db.prepare(
+    'INSERT INTO db_backups (created_at, filename, size_bytes, status, email_status, error) VALUES (?,?,?,?,?,?)'
+  ).run(nowIso(), filename || null, sizeBytes == null ? null : sizeBytes, status, emailStatus || 'none', error || null);
+  return db.prepare('SELECT * FROM db_backups WHERE id = ?').get(r.lastInsertRowid);
+}
+
+function updateDbBackupEmail(id, emailStatus, error) {
+  db.prepare('UPDATE db_backups SET email_status = ?, error = COALESCE(?, error) WHERE id = ?')
+    .run(emailStatus, error || null, id);
+  return db.prepare('SELECT * FROM db_backups WHERE id = ?').get(id);
+}
+
+function getLatestDbBackup() {
+  return db.prepare('SELECT * FROM db_backups ORDER BY id DESC LIMIT 1').get() || null;
+}
+
+function listDbBackups(limit = 14) {
+  return db.prepare('SELECT * FROM db_backups ORDER BY id DESC LIMIT ?').all(limit);
+}
+
 // --- Indicator orders (MT4 .ex4 sales; separate from signal orders) -------
 function createIndicatorOrder({ product, buyerName, buyerEmail, accessToken, amountCents }) {
   const ts = nowIso();
@@ -940,4 +977,5 @@ module.exports = {
   setTp3RecommendationOwnerEmailResult,
   syncLevelHitEmails, listLevelHitEmails, listAllLevelHitEmails,
   getLevelHitEmail, setLevelHitEmailResult,
+  recordDbBackup, updateDbBackupEmail, getLatestDbBackup, listDbBackups,
 };

@@ -28,6 +28,11 @@ const { createTp3RecommendationService } = require('./src/tp3-recommendation');
 const tp3Recommendations = createTp3RecommendationService({ db, mail });
 const { createLevelHitEmailService } = require('./src/level-hit-email');
 const levelHitEmails = createLevelHitEmailService({ db, mail });
+const { createDbBackupService } = require('./src/db-backup');
+const dbBackup = createDbBackupService({
+  db, mail,
+  dir: path.join(path.dirname(process.env.DATABASE_PATH || path.join(__dirname, 'data', 'forex-pulse.db')), 'backups'),
+});
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1051,6 +1056,11 @@ function processTp3Queue() {
 }
 processTp3Queue();
 setInterval(processTp3Queue, 60 * 1000).unref();
+
+// Nightly database backup (Build Two): 11:30 PM New York, snapshot
+// emailed to the owner, last 7 kept on the disk. Fire-and-forget — a
+// backup failure is logged and shows in Store health, never fatal.
+dbBackup.start();
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
