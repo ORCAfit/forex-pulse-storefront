@@ -19,8 +19,8 @@ const ROUTE = '/downloads/4xpulse-20-pip-challenge.xlsx';
 // The final workbook Demetrius inspected and approved on 2026-12-19
 // (26 tabs; cover styling fix, two labeled Overview totals, Day 20
 // combined view).
-const WORKBOOK_SHA256 = '9a1194951c6034d97afdb3579ec0611cf982132dd68c4fa1488f2c6415cdf7f8';
-const WORKBOOK_BYTES = 78169;
+const WORKBOOK_SHA256 = '03f8f9e4278a9ccf238db774efb7deae571724c194225e1c88515e83ceb6088f';
+const WORKBOOK_BYTES = 78153;
 
 function homepageHtml() {
   return views.publicPage({
