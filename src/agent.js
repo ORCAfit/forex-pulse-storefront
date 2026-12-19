@@ -55,11 +55,23 @@ const SUGGESTIONS = [
   'Read the written steps',
 ];
 
+// The greeting's app line is pitched ONCE per browser (owner rule
+// 2026-12-19: "once they hear it once, they shouldn't hear it
+// again"). The client reports two flags with each chat request: the
+// app is already installed (standalone display mode or the browser's
+// 'fp-pwa-installed' flag — the same detection the install banner
+// uses), or this browser already received the full greeting once
+// ('fp-agent-app-line-heard'). Either flag makes the greeting
+// GREETING_BASE alone.
+const GREETING_BASE = 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal. Get the Forex Pulse Profit Calculator — a $49 value — free when you purchase your first $20 signal.';
+const GREETING_APP_LINE = 'You can also get the Forex Pulse app for your phone or computer — just tap the install line at the top of the page.';
+const GREETING_FULL = GREETING_BASE + ' ' + GREETING_APP_LINE;
+
 const TOPICS = [
   {
     id: 'greeting',
     keys: ['hello', 'hi', 'hey', 'good morning', 'good afternoon', 'good evening', 'yo'],
-    reply: 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal. Get the Forex Pulse Profit Calculator — a $49 value — free when you purchase your first $20 signal.',
+    reply: GREETING_FULL,
   },
   {
     id: 'thanks',
@@ -373,8 +385,12 @@ function matchTopic(msg) {
  * the reply. leadContact is null unless the visitor left an email address
  * or Telegram handle — the server stores it as a lead (Owner view only)
  * and this reply confirms it; the visitor is never promised a signal.
+ * options.appInstalled / options.appLineHeard (reported by the
+ * client) only drop the app line from the greeting — they change no
+ * other reply.
  */
-function answer(message, ip) {
+function answer(message, ip, options) {
+  const opts = options || {};
   if (rateLimited(ip)) {
     return { status: 429, reply: 'You\'re sending messages very fast — please wait a moment and try again.', contactIntent: false, unanswered: false, leadContact: null };
   }
@@ -395,8 +411,15 @@ function answer(message, ip) {
     return { status: 200, reply: LEAD_ASK_REPLY, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null };
   }
   const topic = matchTopic(msg);
-  if (topic) return { status: 200, reply: topic.reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null, scrollTo: topic.scrollTo || null };
+  if (topic) {
+    // The app is never pitched twice: the greeting drops its app
+    // line when the client reports the app installed (standalone
+    // mode or the installed flag) or the line already heard once in
+    // this browser.
+    const reply = topic.id === 'greeting' && (opts.appInstalled || opts.appLineHeard) ? GREETING_BASE : topic.reply;
+    return { status: 200, reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null, scrollTo: topic.scrollTo || null };
+  }
   return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true, leadContact: null };
 }
 
-module.exports = { answer, SUGGESTIONS, MAX_MESSAGE_LENGTH, TUTORIAL_LESSONS };
+module.exports = { answer, SUGGESTIONS, MAX_MESSAGE_LENGTH, TUTORIAL_LESSONS, GREETING_BASE, GREETING_APP_LINE, GREETING_FULL };

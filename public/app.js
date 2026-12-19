@@ -387,7 +387,40 @@
     var input = document.getElementById('fp-agent-input');
     if (!toggle || !panel || !body || !form || !input) return;
 
-    var GREETING = 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal. Get the Forex Pulse Profit Calculator — a $49 value — free when you purchase your first $20 signal.';
+    // The greeting pitches the app ONCE per browser (owner rule
+    // 2026-12-19: "once they hear it once, they shouldn't hear it
+    // again"). The app line is included only when ALL of these hold:
+    // the app is not installed, the page is not running inside the
+    // installed app (standalone display mode), and this browser has
+    // not already received the full greeting — the
+    // 'fp-agent-app-line-heard' flag, set the moment the full
+    // greeting is delivered (shown or spoken). Installed detection is
+    // the same one the install banner uses: standalone mode, or the
+    // 'fp-pwa-installed' flag the appinstalled event sets — the flag
+    // is what covers a visitor who installed from the website and
+    // later returns to the regular website in the same browser.
+    var GREETING_BASE = 'Hi, I\'m your Forex Pulse Assistant. Forex Pulse offers real-time forex signals across all major pairs, live prices and daily D1 signals, $20 per signal. Get the Forex Pulse Profit Calculator — a $49 value — free when you purchase your first $20 signal.';
+    var GREETING_APP_LINE = 'You can also get the Forex Pulse app for your phone or computer — just tap the install line at the top of the page.';
+    var APP_LINE_HEARD_KEY = 'fp-agent-app-line-heard';
+    function agentAppInstalled() {
+      try {
+        if ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true) return true;
+        return window.localStorage.getItem('fp-pwa-installed') === '1';
+      } catch (e) { return false; }
+    }
+    function agentAppLineHeard() {
+      try { return window.localStorage.getItem(APP_LINE_HEARD_KEY) === '1'; } catch (e) { return false; }
+    }
+    function setAppLineHeard() {
+      try { window.localStorage.setItem(APP_LINE_HEARD_KEY, '1'); } catch (e) { /* private mode */ }
+    }
+    function agentShowAppLine() {
+      return !agentAppInstalled() && !agentAppLineHeard();
+    }
+    var GREETING_HAS_APP_LINE = agentShowAppLine();
+    var GREETING = GREETING_HAS_APP_LINE ? GREETING_BASE + ' ' + GREETING_APP_LINE : GREETING_BASE;
+    function markAppLineHeard() { if (GREETING_HAS_APP_LINE) setAppLineHeard(); }
     var CHIP_QUESTIONS = [
       'How much is a signal?',
       'What is a D1 signal?',
@@ -634,7 +667,7 @@
     // the panel opens — whichever comes first.
     function speakGreeting() {
       if (greetingSpoken) return;
-      if (speak(GREETING)) greetingSpoken = true;
+      if (speak(GREETING)) { greetingSpoken = true; markAppLineHeard(); }
     }
     ['pointerdown', 'keydown'].forEach(function (ev) {
       document.addEventListener(ev, speakGreeting, { once: true });
@@ -753,6 +786,7 @@
       if (!greeted) {
         greeted = true;
         addMsg(GREETING, 'agent');
+        markAppLineHeard();
         speakGreeting();
         renderChips(CHIP_QUESTIONS);
       }
@@ -781,12 +815,15 @@
         var res = await fetch('/api/agent/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: q }),
+          body: JSON.stringify({ message: q, appInstalled: agentAppInstalled(), appLineHeard: agentAppLineHeard() }),
         });
         var data = await res.json();
         typing.remove();
         if (data.reply) {
           addMsg(data.reply, 'agent');
+          // A typed "hello" can also deliver the full greeting from
+          // the server — hearing the app line there counts too.
+          if (data.reply.indexOf(GREETING_APP_LINE) !== -1) setAppLineHeard();
           // The assistant can ask the page to show something — the
           // tutorial "read the written steps" reply scrolls to the Learn
           // Forex section and opens the written lessons there.

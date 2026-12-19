@@ -337,7 +337,13 @@ app.get('/api/prices', async (req, res) => {
 // a signal, and the reply already says so.
 app.post('/api/agent/chat', (req, res) => {
   const message = req.body && typeof req.body.message === 'string' ? req.body.message : '';
-  const out = agent.answer(message, req.ip);
+  // The client reports whether the app is already installed on this
+  // device (standalone mode or the installed flag) and whether this
+  // browser already heard the greeting's app line once, so the
+  // assistant never pitches the app twice.
+  const appInstalled = !!(req.body && req.body.appInstalled === true);
+  const appLineHeard = !!(req.body && req.body.appLineHeard === true);
+  const out = agent.answer(message, req.ip, { appInstalled, appLineHeard });
   if (out.status === 429) return res.status(429).json({ error: out.reply });
   if (out.leadContact) {
     try {
