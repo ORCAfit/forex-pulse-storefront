@@ -1091,6 +1091,13 @@ app.get('/icons/:file', (req, res) => {
   res.type('image/png').set('Cache-Control', 'public, max-age=604800').send(Buffer.from(data, 'base64'));
 });
 
+// App install landing page (2026-12-19): the marketing link the
+// owner shares outside the website — one page whose only job is
+// installing the app (see views.appLandingPage).
+app.get('/app', (req, res) => {
+  res.send(views.appLandingPage());
+});
+
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 app.listen(PORT, () => {

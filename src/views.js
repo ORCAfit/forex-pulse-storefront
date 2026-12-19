@@ -510,6 +510,38 @@ function installButtonRow() {
   </div>`;
 }
 
+// --- App install landing page (2026-12-19): the marketing link
+// (4xpulse.com/app) the owner shares outside the website. Its only
+// job is installing the app: icon, name, one invite line, ONE install
+// button. The button runs on the same shipped install machinery —
+// public/app.js (initAppLandingInstall) fires the captured install
+// prompt on Android/Chrome and shows the same iOS instruction card on
+// iPhone. When the app is already installed (or the page itself runs
+// inside the installed app) the page says so and offers an "Open
+// Forex Pulse" button instead. A plain link back to the homepage
+// covers anyone who just wants the site. Lean by design: no pop-ups,
+// no extra marketing, no risk disclaimer (not required here).
+function appLandingPage() {
+  const body = `<main class="app-landing">
+  <img class="app-landing-icon" src="/icons/icon-512.png" alt="Forex Pulse app icon" width="120" height="120">
+  <h1 class="app-landing-name">Forex Pulse</h1>
+  <p class="app-landing-line">Get the Forex Pulse app on your home screen — live prices and daily D1 signals, one tap away.</p>
+  <div class="app-landing-install" id="app-landing-install">
+    <button type="button" class="btn btn-gold app-landing-btn" id="app-landing-install-btn">Install the 4xPulse app</button>
+    <div class="pwa-ios-card app-landing-ios" id="app-landing-ios-card" hidden>
+      <p class="pwa-ios-text">Tap the Share button, then &lsquo;Add to Home Screen&rsquo;.</p>
+      <button type="button" class="pwa-ios-close" id="app-landing-ios-close" aria-label="Close install instructions">&times;</button>
+    </div>
+  </div>
+  <div class="app-landing-installed" id="app-landing-installed" hidden>
+    <p class="app-landing-installed-text">The Forex Pulse app is already installed on this device.</p>
+    <a class="btn btn-gold app-landing-btn" href="/">Open Forex Pulse</a>
+  </div>
+  <p class="app-landing-continue"><a href="/">Continue to 4xpulse.com</a></p>
+</main>`;
+  return layout('Get the Forex Pulse app', body);
+}
+
 // --- Get signal alerts: the public signup box. Three options, and the
 // visitor picks ONE — Telegram, Discord, or email. The alert only ever
 // says a new signal has been posted; it never promises the signal
@@ -1091,4 +1123,4 @@ function indicatorDownloadPage({ order }) {
 </section>`);
 }
 
-module.exports = { layout, publicPage, ownerLoginPage, ownerPage, successPage, unlockPage, indicatorSuccessPage, indicatorDownloadPage, fmtTime, fmtDate, esc };
+module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, successPage, unlockPage, indicatorSuccessPage, indicatorDownloadPage, fmtTime, fmtDate, esc };

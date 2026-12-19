@@ -639,6 +639,18 @@ input, select {
 .pwa-install-row { margin-top: 14px; }
 .pwa-install-row[hidden] { display: none; }
 
+/* App install landing page (/app): one job — install the app.
+   Centered icon, name, one line, one gold button. Nothing else. */
+.app-landing { text-align: center; padding: 44px 8px 28px; }
+.app-landing-icon { width: 120px; height: 120px; border-radius: 26px; }
+.app-landing-name { margin: 18px 0 6px; font-size: 2rem; }
+.app-landing-line { color: var(--muted); max-width: 420px; margin: 0 auto 24px; }
+.app-landing-btn { font-size: 1.05rem; padding: 13px 28px; }
+.app-landing-ios { max-width: 420px; margin: 14px auto 0; text-align: left; }
+.app-landing-installed-text { color: var(--text); margin: 0 0 14px; }
+.app-landing-continue { margin-top: 28px; }
+.app-landing-continue a { color: var(--muted); }
+
 @media (min-width: 640px) {
   .wrap { padding: 24px 20px 48px; }
   .brand { font-size: 2.6rem; }

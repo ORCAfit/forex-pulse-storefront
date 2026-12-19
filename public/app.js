@@ -950,4 +950,60 @@
     if (iosClose) iosClose.addEventListener('click', function () { iosCard.hidden = true; });
     refresh();
   })();
+
+  // --- App install landing page (/app): the marketing link whose
+  // only job is installing the app. Same machinery as the homepage
+  // block above (captured install prompt, iOS instruction card,
+  // installed / standalone detection, same localStorage installed
+  // flag) pointed at the landing page's own elements. The homepage
+  // block is untouched; on any other page this finds nothing.
+  (function initAppLandingInstall() {
+    var installBlock = document.getElementById('app-landing-install');
+    var btn = document.getElementById('app-landing-install-btn');
+    var iosCard = document.getElementById('app-landing-ios-card');
+    var iosClose = document.getElementById('app-landing-ios-close');
+    var installedBlock = document.getElementById('app-landing-installed');
+    if (!installBlock || !btn || !installedBlock) return; // not the /app page
+
+    var INSTALLED_KEY = 'fp-pwa-installed';
+    var deferredPrompt = null;
+
+    function stored(key) {
+      try { return window.localStorage.getItem(key) === '1'; } catch (e) { return false; }
+    }
+    function store(key) {
+      try { window.localStorage.setItem(key, '1'); } catch (e) { /* private mode */ }
+    }
+    function isStandalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+    }
+    function refresh() {
+      var installed = isStandalone() || stored(INSTALLED_KEY);
+      installBlock.hidden = installed;
+      installedBlock.hidden = !installed;
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+    });
+    window.addEventListener('appinstalled', function () {
+      store(INSTALLED_KEY);
+      deferredPrompt = null;
+      refresh();
+    });
+    btn.addEventListener('click', function () {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(function () { deferredPrompt = null; });
+      } else if (iosCard) {
+        // No native prompt (iOS Safari): show the manual steps,
+        // exactly like the homepage install button.
+        iosCard.hidden = false;
+      }
+    });
+    if (iosClose) iosClose.addEventListener('click', function () { iosCard.hidden = true; });
+    refresh();
+  })();
 })();
