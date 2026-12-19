@@ -16,10 +16,11 @@ const HEADING = '4xPulse 20 Pip Challenge (Excel) — FREE';
 const BUTTON = '4xPulse 20 Pip Challenge — free, click to download';
 const FINE = 'The workbook shows mathematical projections only. The figures are not guaranteed income. Trading forex carries risk.';
 const ROUTE = '/downloads/4xpulse-20-pip-challenge.xlsx';
-// The newest workbook Demetrius approved on 2026-12-19 (26 tabs; START
-// HERE cover carries the one-line passage under the Month 3 progression).
-const WORKBOOK_SHA256 = '5f4619e8b31c5455e565d17ce716e9fb2b996cb65e09bba92abbd1e741338354';
-const WORKBOOK_BYTES = 75444;
+// The final workbook Demetrius inspected and approved on 2026-12-19
+// (26 tabs; cover styling fix, two labeled Overview totals, Day 20
+// combined view).
+const WORKBOOK_SHA256 = 'a65c9a65380a88c9ac74944b0ec622533ecacc91c53c873858c11816681eee4a';
+const WORKBOOK_BYTES = 78150;
 
 function homepageHtml() {
   return views.publicPage({
@@ -52,6 +53,8 @@ test('Challenge card sits directly under the calculator preview image, inside it
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
   const rule = css.slice(css.indexOf('.challenge-card {'));
   assert.ok(rule.slice(0, 200).includes('max-width: 640px'), 'card capped at the calculator image width');
+  const fineRule = css.slice(css.indexOf('.challenge-card .fine'));
+  assert.ok(fineRule.slice(0, 120).includes('font-size: 0.7rem'), 'fine print a tad smaller so it fits on one line');
 });
 
 test('baked-in workbook is the approved finished file, byte for byte', () => {
