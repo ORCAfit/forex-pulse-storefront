@@ -107,29 +107,41 @@ async function postToDiscord(text) {
   }
 }
 
-// Email alerts to signal-alert subscribers (src/db.js). Direction-free
-// by construction — sendSignalAlertEmail only ever sees the pair and
-// the posting time. Returns { status, sent, failed, total } where
+// Owner copy of the subscriber alert (owner's instruction, 2026-12-18):
+// the identical generic email also goes to the owner's own mailbox,
+// once per alert run. It is a copy of the alert, not a subscriber row —
+// this address is never added to alert_subscribers and never appears in
+// the Owner subscriber list. If no alert goes out (no active
+// subscribers, or SMTP not configured), no owner copy is sent either.
+const ALERT_OWNER_COPY_EMAIL = 'admin@4xpulse.com';
+
+// Email alerts to signal-alert subscribers (src/db.js). Fully generic
+// by construction — the email never names the pair, direction or
+// levels; it says only that a new signal has been posted. Returns
+// { status, sent, failed, total } where
 // status is 'sent' | 'failed' | 'not_configured' | 'none' (no active
-// subscribers). A missing SMTP setup logs the skip and never throws,
-// so it can never break the signal post or the Telegram/Discord notice.
-async function postToEmailSubscribers(signal) {
+// subscribers) and the counts cover subscribers only. A missing SMTP
+// setup logs the skip and never throws, so it can never break the
+// signal post or the Telegram/Discord notice. deps is a test seam.
+async function postToEmailSubscribers(signal, deps) {
+  const dbx = (deps && deps.db) || db;
+  const mailx = (deps && deps.mail) || mail;
   let subscribers = [];
   try {
-    subscribers = db.listActiveAlertSubscribers();
+    subscribers = dbx.listActiveAlertSubscribers();
   } catch (e) {
     console.error('Signal alert email: could not list subscribers:', e.message);
     return { status: 'failed', sent: 0, failed: 0, total: 0 };
   }
   if (!subscribers.length) return { status: 'none', sent: 0, failed: 0, total: 0 };
-  if (!mail.smtpConfigured()) {
+  if (!mailx.smtpConfigured()) {
     console.log(`Signal alert email skipped: SMTP not configured — ${subscribers.length} subscriber(s) will not be emailed for ${signal.pair}.`);
     return { status: 'not_configured', sent: 0, failed: 0, total: subscribers.length };
   }
   let sent = 0;
   let failed = 0;
   for (const sub of subscribers) {
-    const r = await mail.sendSignalAlertEmail({ toEmail: sub.email, signal });
+    const r = await mailx.sendSignalAlertEmail({ toEmail: sub.email, signal });
     if (r.sent) sent += 1;
     else {
       failed += 1;
@@ -137,6 +149,16 @@ async function postToEmailSubscribers(signal) {
     }
   }
   console.log(`Signal alert email for ${signal.pair}: ${sent} sent, ${failed} failed, ${subscribers.length} subscriber(s).`);
+  // Owner copy: same generic email, once per alert run. Logged only —
+  // its outcome never changes the subscriber result above and a failure
+  // here can never break the subscriber sends or the signal post.
+  try {
+    const r = await mailx.sendSignalAlertEmail({ toEmail: ALERT_OWNER_COPY_EMAIL, signal });
+    if (r.sent) console.log(`Signal alert owner copy to ${ALERT_OWNER_COPY_EMAIL}: sent.`);
+    else console.error(`Signal alert owner copy to ${ALERT_OWNER_COPY_EMAIL} failed:`, r.error || r.reason);
+  } catch (e) {
+    console.error(`Signal alert owner copy to ${ALERT_OWNER_COPY_EMAIL} failed:`, e.message);
+  }
   return { status: failed > 0 && sent === 0 ? 'failed' : 'sent', sent, failed, total: subscribers.length };
 }
 
@@ -166,4 +188,4 @@ function lastNoticeResult() {
   return lastNotice;
 }
 
-module.exports = { configured, noticeText, postSignalNotice, lastNoticeResult };
+module.exports = { configured, noticeText, postSignalNotice, lastNoticeResult, postToEmailSubscribers, ALERT_OWNER_COPY_EMAIL };

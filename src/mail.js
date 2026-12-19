@@ -128,23 +128,25 @@ async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLa
   }
 }
 
-// Direction-free alert email for signal-alert subscribers: says only
-// that a new D1 signal has been posted for the pair, with a link to the
-// storefront. NEVER includes direction, entry, take profit or stop
-// loss — those stay locked until purchase. Same SMTP / not-configured
-// behaviour as the buyer emails: the caller must not fail the signal
-// post when email is not set up.
+// Fully generic alert email for signal-alert subscribers (owner's
+// instruction, 2026-12-18): says only that a new signal has been posted
+// on Forex Pulse, with a link to the storefront. NEVER names the pair,
+// and never includes direction, entry, take profit or stop loss — those
+// stay locked until purchase. Same SMTP / not-configured behaviour as
+// the buyer emails: the caller must not fail the signal post when email
+// is not set up.
+const SIGNAL_ALERT_SUBJECT = '4xPulse — new signal alert';
 function signalAlertEmailHtml({ signal }) {
   const posted = new Date(signal.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
-      <h2 style="color:#b8860b">Forex Pulse — a new signal has been posted</h2>
-      <p>A new D1 signal has been posted for <b>${signal.pair}</b> (${posted} New York).</p>
+      <h2 style="color:#b8860b">4xPulse — new signal alert</h2>
+      <p>A new signal has been posted on 4xPulse (${posted} New York).</p>
       <p>View it here: <a href="${BASE_URL}">${BASE_URL}</a></p>
       <p>Signals post Sunday through Thursday at 5:00 PM New York time and cost $20 each. The direction, entry, take profit and stop loss stay locked until purchase.</p>
       <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed. This is not financial advice.</p>
       <p style="color:#666;font-size:13px">You signed up for signal alerts on 4xpulse.com. Reply to this email if you no longer want these alerts.</p>
-      <p>— Forex Pulse</p>
+      <p>— 4xPulse</p>
     </div>`;
 }
 
@@ -155,7 +157,7 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
     await t.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       to: toEmail,
-      subject: `Forex Pulse — a new D1 signal has been posted for ${signal.pair}`,
+      subject: SIGNAL_ALERT_SUBJECT,
       html: signalAlertEmailHtml({ signal }),
     });
     return { sent: true };
@@ -373,7 +375,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   }
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

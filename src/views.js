@@ -501,7 +501,7 @@ function alertsSection() {
       <p class="alert-status" id="alert-subscribe-status" role="status"></p>
     </form>
   </div>
-  <p class="fine">One alert per new signal, only when a signal posts. The alert says which pair has a new signal and links back here — direction, entry, take profit and stop loss stay locked until purchase ($20 per signal).</p>
+  <p class="fine">One alert per new signal, only when a signal posts. The alert says only that a new signal has been posted and links back here — it never names the pair, and the direction, entry, take profit and stop loss stay locked until purchase ($20 per signal).</p>
 </section>`;
 }
 
@@ -899,7 +899,7 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
 
 <section class="card">
   <h2>Signal alert subscribers (${(alertSubscribers || []).filter((s) => s.active).length} active)</h2>
-  <p class="fine">Visitors who signed up for an email alert when a new signal posts — from the "Get signal alerts" box on the storefront. Owner-only: subscriber emails are never shown anywhere public. When a signal posts, each active subscriber gets one short email saying only that a new signal was posted for that pair, with a link to the storefront. Unsubscribe keeps the record (a re-subscribe reactivates it); delete removes the row.</p>
+  <p class="fine">Visitors who signed up for an email alert when a new signal posts — from the "Get signal alerts" box on the storefront. Owner-only: subscriber emails are never shown anywhere public. When a signal posts, each active subscriber gets one short email saying only that a new signal has been posted — the email never names the pair — with a link to the storefront, and the same email is copied to admin@4xpulse.com for the owner (that address is not a subscriber row and is not listed here). Unsubscribe keeps the record (a re-subscribe reactivates it); delete removes the row.</p>
   ${(alertSubscribers || []).length ? `<table class="tbl"><thead><tr><th>Email</th><th>Signed up</th><th>Status</th><th>Actions</th></tr></thead><tbody>
   ${alertSubscribers.map((s) => `<tr>
     <td>${esc(s.email)}</td>
