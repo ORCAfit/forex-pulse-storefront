@@ -349,17 +349,18 @@ h3.subhead { color: var(--gold); margin: 18px 0 8px; font-size: 1.05rem; }
 /* Free 4xPulse 20 Pip Challenge card, directly under the calculator
    preview image in the intro: same 640px width and border treatment
    as the image above it, so the card stays inside the calculator's
-   border and never wider than it. Its type is deliberately smaller
-   than the global h2/.btn sizes so the card reads as the quieter,
-   secondary offer under the calculator, never bigger than it. */
+   border and never wider than it. Its type matches the 0.88rem of the
+   Matrix/Cards toggle and Forex Tutorial buttons in the same column,
+   so the card reads as the quieter, secondary offer under the
+   calculator, never bigger than it. */
 .challenge-card {
   max-width: 640px;
   width: 100%;
   margin: 10px auto 4px;
   border-radius: 8px;
 }
-.challenge-card h2 { font-size: 1rem; margin-bottom: 8px; }
-.challenge-card .btn { font-size: 0.85rem; padding: 8px 12px; }
+.challenge-card h2 { font-size: 0.88rem; margin-bottom: 8px; overflow-wrap: break-word; }
+.challenge-card .btn { font-size: 0.88rem; padding: 7px 18px; white-space: normal; max-width: 100%; overflow-wrap: break-word; }
 .signals-toolbar {
   display: flex;
   justify-content: space-between;
