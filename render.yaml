@@ -65,6 +65,22 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      # Fallback email route: a second, independent SMTP configuration
+      # (the owner's Google Workspace mailbox). The mailer tries the
+      # primary route first and retries through this one only when the
+      # primary send fails. Set by hand in the Render dashboard; the
+      # values never live in code. All unset, email runs on the
+      # primary route alone, exactly as before.
+      - key: SMTP_FALLBACK_HOST
+        sync: false
+      - key: SMTP_FALLBACK_PORT
+        value: 587
+      - key: SMTP_FALLBACK_USER
+        sync: false
+      - key: SMTP_FALLBACK_PASS
+        sync: false
+      - key: SMTP_FALLBACK_FROM
+        sync: false
       # Private Owner TP3 email recipients: comma-separated plain
       # addresses, set by hand in the Render dashboard; the real
       # addresses never live in code. Unset, the SMTP_FROM address is

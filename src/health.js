@@ -99,6 +99,26 @@ function checkEmail(db, mail) {
   };
 }
 
+// Fallback email route: a warning-level line only. The primary route
+// works on its own, so a missing fallback never reads as a failure —
+// but with no fallback configured, one primary outage stops every
+// buyer and owner email until it recovers, and the owner should see
+// that gap here before it matters.
+function checkSmtpFallback(mail) {
+  const configured = mail && typeof mail.smtpFallbackConfigured === 'function'
+    ? !!mail.smtpFallbackConfigured() : false;
+  if (configured) {
+    return {
+      id: 'smtp_fallback', label: 'Fallback email route (SMTP)', status: 'ok',
+      detail: 'A fallback SMTP route is configured — if the primary email route fails, every send retries automatically through the fallback.',
+    };
+  }
+  return {
+    id: 'smtp_fallback', label: 'Fallback email route (SMTP)', status: 'warning',
+    detail: 'No fallback SMTP route is configured — email sends through the primary route only, so if that route fails, buyer and owner emails cannot send until it recovers. To add the safety net, set the SMTP_FALLBACK_* settings in Render.',
+  };
+}
+
 function checkNotices(notify, db) {
   const cfg = notify.configured();
   const last = notify.lastNoticeResult();
@@ -186,6 +206,7 @@ async function getStoreHealth({ stripe, mail, db, notify }) {
       await checkStripe(stripe),
       checkWebhook(),
       checkEmail(db, mail),
+      checkSmtpFallback(mail),
       checkNotices(notify, db),
       checkFiveNineEntry(),
       checkDbBackup(db),
@@ -199,4 +220,4 @@ async function getStoreHealth({ stripe, mail, db, notify }) {
   }
 }
 
-module.exports = { getStoreHealth, checkDbBackup };
+module.exports = { getStoreHealth, checkDbBackup, checkSmtpFallback };

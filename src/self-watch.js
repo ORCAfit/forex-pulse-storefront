@@ -9,7 +9,8 @@
  *               failed for every pair. The forex weekend break (Friday
  *               5 PM to Sunday 5 PM New York) never fails this check:
  *               prices legitimately sit still then.
- *   - smtp:     email is configured, so buyer/owner email can send
+ *   - smtp:     email is configured on either route (primary or
+ *               fallback), so buyer/owner email can send
  *   - disk:     the data directory is writable (backups + database)
  *
  * State is persisted per check in the watch_state table. The owner is
@@ -66,10 +67,16 @@ function createSelfWatchService({ db, mail, prices, dataDir }) {
   }
 
   function checkSmtp() {
-    const ok = typeof mail.smtpConfigured === 'function' ? mail.smtpConfigured() : false;
+    // Either route counts: mail.smtpConfigured() already means "any
+    // route configured", and the fallback predicate is OR-ed in as
+    // well so a fallback-only setup can never read as email being
+    // down. The check fails only when NEITHER route is configured.
+    const anyRoute = typeof mail.smtpConfigured === 'function' ? !!mail.smtpConfigured() : false;
+    const fallback = typeof mail.smtpFallbackConfigured === 'function' ? !!mail.smtpFallbackConfigured() : false;
+    const ok = anyRoute || fallback;
     return ok
       ? { id: 'smtp', label: 'Email (SMTP)', ok: true, detail: 'Email is configured.' }
-      : { id: 'smtp', label: 'Email (SMTP)', ok: false, detail: 'Email is not configured (no SMTP settings) — buyer and owner emails cannot send.' };
+      : { id: 'smtp', label: 'Email (SMTP)', ok: false, detail: 'Email is not configured (no SMTP settings on the primary or fallback route) — buyer and owner emails cannot send.' };
   }
 
   function checkDisk() {

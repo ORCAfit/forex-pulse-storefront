@@ -5,6 +5,15 @@
  * caller must NOT fail the payment flow — it returns { sent: false,
  * reason: 'not_configured' } so the Orders page can show the manual-send
  * notice with the buyer's email and the unlocked signal details.
+ *
+ * Fallback route (2026-12-19): a second, independent SMTP configuration
+ * (SMTP_FALLBACK_HOST / _PORT / _USER / _PASS / _FROM, set by hand in
+ * Render) may be configured alongside the primary. Every send tries the
+ * primary route first; only if that attempt throws — nothing was
+ * delivered — does it retry once through the fallback, so a recipient
+ * can never get the same email twice because of the retry. With no
+ * fallback configured, behaviour is exactly the primary-only behaviour
+ * this file has always had.
  */
 const nodemailer = require('nodemailer');
 const agent = require('./agent');
@@ -27,14 +36,74 @@ function targetRowsHtml(signal) {
 
 const BASE_URL = (process.env.BASE_URL || 'https://4xpulse.com').replace(/\/$/, '');
 
-function transporter() {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return null;
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: process.env.SMTP_SECURE === 'true',
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  });
+// One route = one complete SMTP configuration plus the From address
+// that route sends as. A route exists only when its host, user and
+// password are all set; a half-filled configuration counts as absent,
+// never as a broken send.
+function primarySmtpConfig(env = process.env) {
+  if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) return null;
+  return {
+    name: 'primary',
+    from: env.SMTP_FROM || env.SMTP_USER,
+    transport: {
+      host: env.SMTP_HOST,
+      port: Number(env.SMTP_PORT || 587),
+      secure: env.SMTP_SECURE === 'true',
+      auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+    },
+  };
+}
+
+function fallbackSmtpConfig(env = process.env) {
+  if (!env.SMTP_FALLBACK_HOST || !env.SMTP_FALLBACK_USER || !env.SMTP_FALLBACK_PASS) return null;
+  const port = Number(env.SMTP_FALLBACK_PORT || 587);
+  return {
+    name: 'fallback',
+    from: env.SMTP_FALLBACK_FROM || env.SMTP_FALLBACK_USER,
+    transport: {
+      host: env.SMTP_FALLBACK_HOST,
+      port,
+      // The fallback env set has no separate secure flag: port 465 is
+      // implicit TLS; any other port starts plain and upgrades via
+      // STARTTLS when the server offers it (nodemailer's own rule).
+      secure: port === 465,
+      auth: { user: env.SMTP_FALLBACK_USER, pass: env.SMTP_FALLBACK_PASS },
+    },
+  };
+}
+
+// Configured routes in send order: primary first, fallback second.
+function smtpRoutes(env = process.env) {
+  return [primarySmtpConfig(env), fallbackSmtpConfig(env)].filter(Boolean);
+}
+
+// The one send path every email in this file goes through. Tries each
+// configured route in order; a route's sendMail either resolves
+// (delivered) or throws (nothing delivered), so moving on to the next
+// route can never duplicate a send. Returns exactly the shapes callers
+// have always seen: { sent: true }, { sent: false,
+// reason: 'not_configured' }, or { sent: false, reason: 'send_failed',
+// error }.
+async function sendMailWithFallback(options) {
+  const routes = smtpRoutes();
+  if (!routes.length) return { sent: false, reason: 'not_configured' };
+  let lastError = null;
+  for (const route of routes) {
+    try {
+      const t = nodemailer.createTransport(route.transport);
+      await t.sendMail({ ...options, from: route.from });
+      if (route.name === 'fallback') {
+        console.log('Mail: the primary SMTP route failed; this email was delivered via the fallback SMTP route.');
+      }
+      return { sent: true };
+    } catch (e) {
+      lastError = e;
+      if (route.name === 'primary' && routes.length > 1) {
+        console.error(`Mail: primary SMTP send failed (${e.message}); retrying via the fallback route.`);
+      }
+    }
+  }
+  return { sent: false, reason: 'send_failed', error: lastError ? lastError.message : 'send failed' };
 }
 
 function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
@@ -69,19 +138,11 @@ function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
 }
 
 async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calculatorUrl }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: buyerEmail,
-      subject: `Forex Pulse — your ${signal.pair} ${signal.direction} signal is unlocked`,
-      html: signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: `Forex Pulse — your ${signal.pair} ${signal.direction} signal is unlocked`,
+    html: signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }),
+  });
 }
 
 // Buyer email for a paid indicator order: durable download link(s) for the
@@ -113,19 +174,11 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
 }
 
 async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLabel, downloadUrl, packages }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: buyerEmail,
-      subject: `Forex Pulse — your ${productName} download`,
-      html: indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: `Forex Pulse — your ${productName} download`,
+    html: indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages }),
+  });
 }
 
 // Fully generic alert email for signal-alert subscribers (owner's
@@ -155,27 +208,19 @@ function signalAlertEmailHtml({ signal }) {
 // so a copy always exists off the site in his mailbox. The date is in
 // the subject. Same not-configured behaviour as every other send here.
 async function sendDbBackupEmail({ toEmail, filename, filePath, dateLabel, sizeBytes }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
   const sizeNote = sizeBytes != null ? ` (${Math.max(1, Math.round(sizeBytes / 1024))} KB)` : '';
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail,
-      subject: `4xPulse database backup — ${dateLabel}`,
-      html: `
+  return sendMailWithFallback({
+    to: toEmail,
+    subject: `4xPulse database backup — ${dateLabel}`,
+    html: `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">4xPulse — nightly database backup</h2>
       <p>The nightly snapshot of the 4xPulse database is attached: <b>${filename}</b>${sizeNote}.</p>
       <p>Keep this email — it is the off-site copy. A rotation of the last 7 snapshots is also kept on the site disk.</p>
       <p>— 4xPulse</p>
     </div>`,
-      attachments: [{ filename, path: filePath }],
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+    attachments: [{ filename, path: filePath }],
+  });
 }
 
 // Self-watch emails (Build Three, 2026-12-19): sent to the owner
@@ -183,15 +228,11 @@ async function sendDbBackupEmail({ toEmail, filename, filePath, dateLabel, sizeB
 // or everything back to normal. Owner-operational only; no customer
 // data, no signal details.
 async function sendWatchAlertEmail({ toEmail, failures, atLabel }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
   const lines = failures.map((f) => `<li><b>${f.label}:</b> ${f.detail}</li>`).join('');
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail,
-      subject: '4xPulse store watch — problem detected',
-      html: `
+  return sendMailWithFallback({
+    to: toEmail,
+    subject: '4xPulse store watch — problem detected',
+    html: `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">4xPulse — store watch</h2>
       <p>The automatic store watch found a problem at ${atLabel} (New York):</p>
@@ -199,66 +240,36 @@ async function sendWatchAlertEmail({ toEmail, failures, atLabel }) {
       <p>You will get one more email when it is back to normal — no repeat warnings while it stays down.</p>
       <p>— 4xPulse</p>
     </div>`,
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  });
 }
 
 async function sendWatchRecoveryEmail({ toEmail, recovered, atLabel }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
   const lines = recovered.map((f) => `<li><b>${f.label}</b> is working again.</li>`).join('');
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail,
-      subject: '4xPulse store watch — back to normal',
-      html: `
+  return sendMailWithFallback({
+    to: toEmail,
+    subject: '4xPulse store watch — back to normal',
+    html: `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">4xPulse — store watch</h2>
       <p>Back to normal at ${atLabel} (New York):</p>
       <ul>${lines}</ul>
       <p>— 4xPulse</p>
     </div>`,
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  });
 }
 
 // Monday weekly digest (Build Five, 2026-12-19): owner recipients
 // only; subject/text/html are built by src/weekly-digest.js.
 async function sendWeeklyDigestEmail({ toEmail, subject, text, html }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail, subject, text, html,
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({ to: toEmail, subject, text, html });
 }
 
 async function sendSignalAlertEmail({ toEmail, signal }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail,
-      subject: SIGNAL_ALERT_SUBJECT,
-      html: signalAlertEmailHtml({ signal }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to: toEmail,
+    subject: SIGNAL_ALERT_SUBJECT,
+    html: signalAlertEmailHtml({ signal }),
+  });
 }
 
 // Closing email: sent only to a paid buyer of exactly this signal, when
@@ -293,20 +304,12 @@ function closingEmailHtml({ buyerName, signal, result }) {
 }
 
 async function sendClosingEmail({ buyerName, buyerEmail, signal, result }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
   const word = result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'closed';
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: buyerEmail,
-      subject: `Forex Pulse — your ${signal.pair} signal is ${word}`,
-      html: closingEmailHtml({ buyerName, signal, result }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: `Forex Pulse — your ${signal.pair} signal is ${word}`,
+    html: closingEmailHtml({ buyerName, signal, result }),
+  });
 }
 
 // Generic TP3 close recommendation. Deliberately pair-only apart from
@@ -325,19 +328,11 @@ function tp3RecommendationEmailHtml({ buyerName, signal }) {
 }
 
 async function sendTp3RecommendationEmail({ buyerName, buyerEmail, signal }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: buyerEmail,
-      subject: `Forex Pulse — ${signal.pair} signal completed`,
-      html: tp3RecommendationEmailHtml({ buyerName, signal }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: `Forex Pulse — ${signal.pair} signal completed`,
+    html: tp3RecommendationEmailHtml({ buyerName, signal }),
+  });
 }
 
 // Private Owner copy of a released TP3 close recommendation — Owner
@@ -398,20 +393,13 @@ function tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }
 // One recipient per call, so each configured Owner address keeps its own
 // recorded result and one failure can never block or resend the other.
 async function sendTp3RecommendationOwnerEmail({ to, signal, recommendation, buyerCounts }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!smtpRoutes().length) return { sent: false, reason: 'not_configured', error: 'email not configured' };
   if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to,
-      subject: `Forex Pulse Owner — ${signal.pair} TP3 close recommendation released`,
-      html: tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to,
+    subject: `Forex Pulse Owner — ${signal.pair} TP3 close recommendation released`,
+    html: tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }),
+  });
 }
 
 // Private Owner email for a Five Nine price hit — the first time the
@@ -454,24 +442,23 @@ function levelHitOwnerEmailHtml({ signal, level }) {
 // One recipient per call, so each configured Owner address keeps its own
 // recorded result and one failure can never block or resend the other.
 async function sendLevelHitOwnerEmail({ to, signal, level }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!smtpRoutes().length) return { sent: false, reason: 'not_configured', error: 'email not configured' };
   if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to,
-      subject: `Forex Pulse Owner — ${signal.pair} ${LEVEL_HIT_SHORT[level] || level} hit`,
-      html: levelHitOwnerEmailHtml({ signal, level }),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to,
+    subject: `Forex Pulse Owner — ${signal.pair} ${LEVEL_HIT_SHORT[level] || level} hit`,
+    html: levelHitOwnerEmailHtml({ signal, level }),
+  });
 }
 
 module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
-  sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+  sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml,
+  // Email counts as configured when EITHER route is set: with only the
+  // fallback configured, sends still go out (via the fallback). The
+  // fallback predicate exists separately so Store health can show the
+  // fallback route's own line.
+  smtpConfigured: () => smtpRoutes().length > 0,
+  smtpFallbackConfigured: () => !!fallbackSmtpConfig() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left
@@ -495,17 +482,9 @@ function tutorialEmailHtml() {
 }
 
 async function sendTutorialEmail({ toEmail }) {
-  const t = transporter();
-  if (!t) return { sent: false, reason: 'not_configured' };
-  try {
-    await t.sendMail({
-      from: process.env.SMTP_FROM || process.env.SMTP_USER,
-      to: toEmail,
-      subject: 'Forex Pulse — your free beginner forex tutorial',
-      html: tutorialEmailHtml(),
-    });
-    return { sent: true };
-  } catch (e) {
-    return { sent: false, reason: 'send_failed', error: e.message };
-  }
+  return sendMailWithFallback({
+    to: toEmail,
+    subject: 'Forex Pulse — your free beginner forex tutorial',
+    html: tutorialEmailHtml(),
+  });
 }
