@@ -33,6 +33,8 @@ const DATA_DIR = path.dirname(process.env.DATABASE_PATH || path.join(__dirname, 
 const dbBackup = createDbBackupService({ db, mail, dir: path.join(DATA_DIR, 'backups') });
 const { createSelfWatchService } = require('./src/self-watch');
 const selfWatch = createSelfWatchService({ db, mail, prices, dataDir: DATA_DIR });
+const { createWeeklyDigestService } = require('./src/weekly-digest');
+const weeklyDigest = createWeeklyDigestService({ db, mail });
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1066,6 +1068,10 @@ dbBackup.start();
 // every 15 minutes; the owner is emailed once when a check newly
 // fails and once when it recovers. State persists in the database.
 selfWatch.start();
+
+// Monday digest (Build Five): previous Mon–Sun week, emailed to the
+// owner every Monday at 8:00 AM New York. Fire-and-forget.
+weeklyDigest.start();
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 

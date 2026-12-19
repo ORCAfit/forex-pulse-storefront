@@ -229,6 +229,22 @@ async function sendWatchRecoveryEmail({ toEmail, recovered, atLabel }) {
   }
 }
 
+// Monday weekly digest (Build Five, 2026-12-19): owner recipients
+// only; subject/text/html are built by src/weekly-digest.js.
+async function sendWeeklyDigestEmail({ toEmail, subject, text, html }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured' };
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: toEmail, subject, text, html,
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
 async function sendSignalAlertEmail({ toEmail, signal }) {
   const t = transporter();
   if (!t) return { sent: false, reason: 'not_configured' };
@@ -455,7 +471,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
 }
 
 module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
-  sendWatchAlertEmail, sendWatchRecoveryEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+  sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left
