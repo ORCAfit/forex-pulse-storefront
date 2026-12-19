@@ -34,7 +34,7 @@ const MANIFEST = {
 
 // Bump STATIC_CACHE_VERSION whenever a cached static asset changes, so
 // installed apps pick up the new shell on the next visit.
-const STATIC_CACHE_VERSION = '4xpulse-static-v4';
+const STATIC_CACHE_VERSION = '4xpulse-static-v5';
 
 const SERVICE_WORKER_SOURCE = `'use strict';
 /* 4xPulse service worker (${STATIC_CACHE_VERSION}).

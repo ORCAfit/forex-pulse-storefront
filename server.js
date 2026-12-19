@@ -36,6 +36,7 @@ const selfWatch = createSelfWatchService({ db, mail, prices, dataDir: DATA_DIR }
 const { createWeeklyDigestService } = require('./src/weekly-digest');
 const weeklyDigest = createWeeklyDigestService({ db, mail });
 const pwa = require('./src/pwa');
+const challengeWorkbook = require('./src/challenge-workbook');
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -747,6 +748,22 @@ app.get('/calculator/:token', (req, res) => {
   res.download(fullPath, CALCULATOR_FILE, (err) => {
     if (err && !res.headersSent) res.status(404).send('Download not available. Please try again or contact Forex Pulse.');
   });
+});
+
+// --- free download: 4xPulse 20 Pip Challenge workbook ----------------------
+// The site's first free offer (owner order 2026-12-19): anyone can
+// download the Challenge workbook — no token, no email gate, no login,
+// deliberately unlike the token-gated calculator bonus above. The file
+// itself is baked into src/challenge-workbook.js as base64 (the codebase
+// pattern for binary assets, since code snapshots are UTF-8 only) and
+// served from this one clean public route; the download filename is the
+// workbook's real name, "4xPulse 20 Pip Challenge.xlsx".
+app.get('/downloads/4xpulse-20-pip-challenge.xlsx', (req, res) => {
+  const buf = challengeWorkbook.workbookBuffer();
+  res.setHeader('Content-Type', challengeWorkbook.XLSX_CONTENT_TYPE);
+  res.setHeader('Content-Disposition', `attachment; filename="${challengeWorkbook.DOWNLOAD_FILENAME}"`);
+  res.setHeader('Content-Length', buf.length);
+  res.end(buf);
 });
 
 // --- owner routes ----------------------------------------------------------
