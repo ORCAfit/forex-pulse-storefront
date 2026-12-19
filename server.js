@@ -35,6 +35,7 @@ const { createSelfWatchService } = require('./src/self-watch');
 const selfWatch = createSelfWatchService({ db, mail, prices, dataDir: DATA_DIR });
 const { createWeeklyDigestService } = require('./src/weekly-digest');
 const weeklyDigest = createWeeklyDigestService({ db, mail });
+const pwa = require('./src/pwa');
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1072,6 +1073,23 @@ selfWatch.start();
 // Monday digest (Build Five): previous Mon–Sun week, emailed to the
 // owner every Monday at 8:00 AM New York. Fire-and-forget.
 weeklyDigest.start();
+
+// Installable app (PWA, 2026-12-19): manifest + service worker. The
+// worker source lives in src/pwa.js; its caching rules never store
+// pages or /api/* responses — live prices and signals are always
+// fetched fresh (see the hard rule at the top of that file).
+app.get('/manifest.webmanifest', (req, res) => {
+  res.type('application/manifest+json').send(JSON.stringify(pwa.MANIFEST));
+});
+app.get('/sw.js', (req, res) => {
+  res.type('application/javascript').set('Cache-Control', 'no-cache').send(pwa.SERVICE_WORKER_SOURCE);
+});
+const pwaIcons = require('./src/pwa-icons');
+app.get('/icons/:file', (req, res) => {
+  const data = pwaIcons[req.params.file];
+  if (!data) return res.status(404).send('Not found');
+  res.type('image/png').set('Cache-Control', 'public, max-age=604800').send(Buffer.from(data, 'base64'));
+});
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 

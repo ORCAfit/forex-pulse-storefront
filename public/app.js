@@ -858,4 +858,96 @@
       });
     })();
   })();
+
+  // --- Installable app (PWA): register the service worker and run the
+  // install banner / button. The install elements exist only in the
+  // homepage markup; on every other page this block finds nothing and
+  // does nothing beyond the worker registration. The worker never
+  // caches pages or /api/* data (see src/pwa.js).
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js').catch(function () { /* install is optional */ });
+    });
+  }
+
+  (function initPwaInstall() {
+    var banner = document.getElementById('pwa-banner');
+    var bannerInstall = document.getElementById('pwa-banner-install');
+    var bannerClose = document.getElementById('pwa-banner-close');
+    var row = document.getElementById('pwa-install-row');
+    var installBtn = document.getElementById('pwa-install-btn');
+    var iosCard = document.getElementById('pwa-ios-card');
+    var iosClose = document.getElementById('pwa-ios-close');
+    if (!banner && !row) return; // not the homepage
+
+    var DISMISS_KEY = 'fp-pwa-banner-dismissed';
+    var INSTALLED_KEY = 'fp-pwa-installed';
+    var deferredPrompt = null;
+
+    function stored(key) {
+      try { return window.localStorage.getItem(key) === '1'; } catch (e) { return false; }
+    }
+    function store(key) {
+      try { window.localStorage.setItem(key, '1'); } catch (e) { /* private mode */ }
+    }
+    function isStandalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || window.navigator.standalone === true;
+    }
+    function isIosSafari() {
+      var ua = window.navigator.userAgent || '';
+      return /iphone|ipad|ipod/i.test(ua) && /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
+    }
+    function isMobile() {
+      return window.matchMedia && window.matchMedia('(max-width: 820px)').matches;
+    }
+    function hideAllInstallUi() {
+      if (banner) banner.hidden = true;
+      if (row) row.hidden = true;
+      if (iosCard) iosCard.hidden = true;
+    }
+    function refresh() {
+      if (isStandalone() || stored(INSTALLED_KEY)) { hideAllInstallUi(); return; }
+      // The button is permanent (except installed / standalone).
+      if (row) row.hidden = false;
+      // The banner is a mobile-only, one-line nudge: it shows when an
+      // install is actually possible and it has not been dismissed.
+      if (banner) {
+        banner.hidden = !(isMobile() && !stored(DISMISS_KEY) && (deferredPrompt !== null || isIosSafari()));
+      }
+    }
+    function showIosCard() {
+      if (!iosCard) return;
+      iosCard.hidden = false;
+      if (typeof iosCard.scrollIntoView === 'function') iosCard.scrollIntoView({ block: 'nearest' });
+    }
+    function onInstallTap() {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.then(function () { deferredPrompt = null; refresh(); });
+      } else {
+        // No native prompt (iOS Safari): show the manual steps.
+        showIosCard();
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      refresh();
+    });
+    window.addEventListener('appinstalled', function () {
+      store(INSTALLED_KEY);
+      deferredPrompt = null;
+      hideAllInstallUi();
+    });
+    if (bannerInstall) bannerInstall.addEventListener('click', onInstallTap);
+    if (installBtn) installBtn.addEventListener('click', onInstallTap);
+    if (bannerClose) bannerClose.addEventListener('click', function () {
+      store(DISMISS_KEY);
+      if (banner) banner.hidden = true;
+    });
+    if (iosClose) iosClose.addEventListener('click', function () { iosCard.hidden = true; });
+    refresh();
+  })();
 })();

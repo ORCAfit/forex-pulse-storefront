@@ -607,6 +607,38 @@ input, select {
 .fp-agent-mic:disabled { opacity: 0.5; cursor: default; }
 .fp-agent-mic.listening { color: #fca5a5; border-color: #fca5a5; }
 
+/* Installable app (PWA): one slim banner line at the top of the
+   homepage and a quiet install button in the alerts section. Nothing
+   pops up and nothing covers the signals. */
+.pwa-banner {
+  display: flex; align-items: stretch; gap: 4px;
+  background: var(--card2); border: 1px solid var(--gold-dim);
+  border-radius: 8px; margin: 0 0 12px; overflow: hidden;
+}
+.pwa-banner[hidden] { display: none; }
+.pwa-banner-main {
+  flex: 1; background: none; border: 0; cursor: pointer;
+  color: var(--gold); font: inherit; font-size: 0.95rem; font-weight: 600;
+  padding: 9px 10px; text-align: center;
+}
+.pwa-banner-close {
+  background: none; border: 0; cursor: pointer;
+  color: var(--muted); font-size: 1.15rem; line-height: 1; padding: 0 12px;
+}
+.pwa-ios-card {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: 8px; margin: 0 0 12px; padding: 10px 12px;
+}
+.pwa-ios-card[hidden] { display: none; }
+.pwa-ios-text { margin: 0; flex: 1; color: var(--text); font-size: 0.95rem; }
+.pwa-ios-close {
+  background: none; border: 0; cursor: pointer;
+  color: var(--muted); font-size: 1.15rem; line-height: 1; padding: 0 2px;
+}
+.pwa-install-row { margin-top: 14px; }
+.pwa-install-row[hidden] { display: none; }
+
 @media (min-width: 640px) {
   .wrap { padding: 24px 20px 48px; }
   .brand { font-size: 2.6rem; }

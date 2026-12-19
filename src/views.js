@@ -270,6 +270,12 @@ function layout(title, body) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} — Forex Pulse</title>
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="4xPulse">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -481,6 +487,29 @@ function tutorialSection() {
 </section>`;
 }
 
+// --- Installable app (PWA, 2026-12-19): a slim banner at the very top
+// of the homepage plus a permanent install button in the alerts
+// section. Public homepage only — never on Owner pages. Both start
+// hidden; public/app.js shows them only when the app can be installed
+// and is not already installed, and hides them for good once it is.
+// The banner line wording is the owner's exact choice.
+function installBanner() {
+  return `<div class="pwa-banner" id="pwa-banner" hidden>
+  <button type="button" class="pwa-banner-main" id="pwa-banner-install">Get the Forex Pulse app — tap to install</button>
+  <button type="button" class="pwa-banner-close" id="pwa-banner-close" aria-label="Dismiss the app install banner">&times;</button>
+</div>
+<div class="pwa-ios-card" id="pwa-ios-card" hidden>
+  <p class="pwa-ios-text">Tap the Share button, then &lsquo;Add to Home Screen&rsquo;.</p>
+  <button type="button" class="pwa-ios-close" id="pwa-ios-close" aria-label="Close install instructions">&times;</button>
+</div>`;
+}
+
+function installButtonRow() {
+  return `<div class="pwa-install-row" id="pwa-install-row" hidden>
+    <button type="button" class="btn btn-gold pwa-install-btn" id="pwa-install-btn">Install the 4xPulse app</button>
+  </div>`;
+}
+
 // --- Get signal alerts: the public signup box. Three options, and the
 // visitor picks ONE — Telegram, Discord, or email. The alert only ever
 // says a new signal has been posted; it never promises the signal
@@ -501,6 +530,7 @@ function alertsSection() {
       <p class="alert-status" id="alert-subscribe-status" role="status"></p>
     </form>
   </div>
+  ${installButtonRow()}
   <p class="fine">One alert per new signal, only when a signal posts. The alert says only that a new signal has been posted and links back here — it never names the pair, and the direction, entry, take profit and stop loss stay locked until purchase ($20 per signal).</p>
 </section>`;
 }
@@ -566,6 +596,7 @@ function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToda
     : '<p>Nothing won or lost today.</p>';
 
   return layout('Forex Pulse', `
+${installBanner()}
 <header class="dash-head">
   <div class="dash-brand">
     <span class="logo-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 4 16 3-8h6"/></svg></span>
