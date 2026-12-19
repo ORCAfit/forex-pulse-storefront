@@ -29,10 +29,10 @@ const tp3Recommendations = createTp3RecommendationService({ db, mail });
 const { createLevelHitEmailService } = require('./src/level-hit-email');
 const levelHitEmails = createLevelHitEmailService({ db, mail });
 const { createDbBackupService } = require('./src/db-backup');
-const dbBackup = createDbBackupService({
-  db, mail,
-  dir: path.join(path.dirname(process.env.DATABASE_PATH || path.join(__dirname, 'data', 'forex-pulse.db')), 'backups'),
-});
+const DATA_DIR = path.dirname(process.env.DATABASE_PATH || path.join(__dirname, 'data', 'forex-pulse.db'));
+const dbBackup = createDbBackupService({ db, mail, dir: path.join(DATA_DIR, 'backups') });
+const { createSelfWatchService } = require('./src/self-watch');
+const selfWatch = createSelfWatchService({ db, mail, prices, dataDir: DATA_DIR });
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1061,6 +1061,11 @@ setInterval(processTp3Queue, 60 * 1000).unref();
 // emailed to the owner, last 7 kept on the disk. Fire-and-forget — a
 // backup failure is logged and shows in Store health, never fatal.
 dbBackup.start();
+
+// Self-watch (Build Three): database / price feed / SMTP / disk check
+// every 15 minutes; the owner is emailed once when a check newly
+// fails and once when it recovers. State persists in the database.
+selfWatch.start();
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 

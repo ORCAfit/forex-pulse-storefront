@@ -247,4 +247,17 @@ function pipsFor(signal, price) {
   return Math.round((diff / pip) * 10) / 10;
 }
 
-module.exports = { PAIRS, getPrices, evaluateSignals, trackFiveNineHits, pipsFor, crossRate };
+/**
+ * Freshness snapshot of the most recent getPrices() assembly, for the
+ * self-watch (src/self-watch.js): when it last ran and how the pairs
+ * were served — 'live' (Yahoo), 'daily' (Frankfurter fallback) or
+ * 'unavailable' (both feeds failed for that pair).
+ */
+function lastFetchStatus() {
+  if (!cache.data) return { at: null, live: 0, daily: 0, unavailable: PAIRS.length, total: PAIRS.length };
+  const counts = { live: 0, daily: 0, unavailable: 0 };
+  for (const p of cache.data.prices) if (counts[p.source] !== undefined) counts[p.source] += 1;
+  return { at: cache.at, ...counts, total: PAIRS.length };
+}
+
+module.exports = { PAIRS, getPrices, evaluateSignals, trackFiveNineHits, pipsFor, crossRate, lastFetchStatus };

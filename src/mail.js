@@ -178,6 +178,57 @@ async function sendDbBackupEmail({ toEmail, filename, filePath, dateLabel, sizeB
   }
 }
 
+// Self-watch emails (Build Three, 2026-12-19): sent to the owner
+// recipients only, once per state transition — a check newly failing,
+// or everything back to normal. Owner-operational only; no customer
+// data, no signal details.
+async function sendWatchAlertEmail({ toEmail, failures, atLabel }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured' };
+  const lines = failures.map((f) => `<li><b>${f.label}:</b> ${f.detail}</li>`).join('');
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: toEmail,
+      subject: '4xPulse store watch — problem detected',
+      html: `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">4xPulse — store watch</h2>
+      <p>The automatic store watch found a problem at ${atLabel} (New York):</p>
+      <ul>${lines}</ul>
+      <p>You will get one more email when it is back to normal — no repeat warnings while it stays down.</p>
+      <p>— 4xPulse</p>
+    </div>`,
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
+async function sendWatchRecoveryEmail({ toEmail, recovered, atLabel }) {
+  const t = transporter();
+  if (!t) return { sent: false, reason: 'not_configured' };
+  const lines = recovered.map((f) => `<li><b>${f.label}</b> is working again.</li>`).join('');
+  try {
+    await t.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: toEmail,
+      subject: '4xPulse store watch — back to normal',
+      html: `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">4xPulse — store watch</h2>
+      <p>Back to normal at ${atLabel} (New York):</p>
+      <ul>${lines}</ul>
+      <p>— 4xPulse</p>
+    </div>`,
+    });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: 'send_failed', error: e.message };
+  }
+}
+
 async function sendSignalAlertEmail({ toEmail, signal }) {
   const t = transporter();
   if (!t) return { sent: false, reason: 'not_configured' };
@@ -403,7 +454,8 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   }
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+  sendWatchAlertEmail, sendWatchRecoveryEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml, smtpConfigured: () => !!transporter() };
 
 // Beginner tutorial by email: the full 9-lesson tutorial, written out
 // (lesson bodies only — the spoken "type lesson 2" pointers are left

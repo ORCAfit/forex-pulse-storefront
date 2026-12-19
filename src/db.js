@@ -108,6 +108,17 @@ db.exec(`
     email_status TEXT NOT NULL DEFAULT 'none',
     error TEXT
   );
+  -- Self-watch state (Build Three, 2026-12-19): one row per watched
+  -- check with its last known status, so a failure alerts the owner
+  -- once on the OK -> bad transition (and once on recovery) and a
+  -- restart never re-alerts for a failure already reported.
+  CREATE TABLE IF NOT EXISTS watch_state (
+    check_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('ok','bad')),
+    since_at TEXT NOT NULL,
+    alerted_at TEXT,
+    updated_at TEXT NOT NULL
+  );
   -- Visitor counting (aggregate counts only — no cookies, no personal
   -- data, no IP addresses, no fingerprinting). One row per metric per
   -- day (ET), so the weekly check can read totals without any passkey.
@@ -559,6 +570,23 @@ function listDbBackups(limit = 14) {
   return db.prepare('SELECT * FROM db_backups ORDER BY id DESC LIMIT ?').all(limit);
 }
 
+// --- Self-watch state (Build Three, 2026-12-19) --------------------------
+function getWatchState(checkId) {
+  return db.prepare('SELECT * FROM watch_state WHERE check_id = ?').get(checkId) || null;
+}
+
+function setWatchState(checkId, status, alertedAt) {
+  const ts = nowIso();
+  const prev = getWatchState(checkId);
+  const since = prev && prev.status === status ? prev.since_at : ts;
+  db.prepare(`INSERT INTO watch_state (check_id, status, since_at, alerted_at, updated_at)
+    VALUES (?,?,?,?,?)
+    ON CONFLICT(check_id) DO UPDATE SET status = excluded.status, since_at = excluded.since_at,
+      alerted_at = excluded.alerted_at, updated_at = excluded.updated_at`)
+    .run(checkId, status, since, alertedAt === undefined ? (prev ? prev.alerted_at : null) : alertedAt, ts);
+  return getWatchState(checkId);
+}
+
 // --- Indicator orders (MT4 .ex4 sales; separate from signal orders) -------
 function createIndicatorOrder({ product, buyerName, buyerEmail, accessToken, amountCents }) {
   const ts = nowIso();
@@ -978,4 +1006,5 @@ module.exports = {
   syncLevelHitEmails, listLevelHitEmails, listAllLevelHitEmails,
   getLevelHitEmail, setLevelHitEmailResult,
   recordDbBackup, updateDbBackupEmail, getLatestDbBackup, listDbBackups,
+  getWatchState, setWatchState,
 };
