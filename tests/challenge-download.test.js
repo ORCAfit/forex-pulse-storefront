@@ -17,9 +17,11 @@ const BUTTON = '4xPulse 20 Pip Challenge — free, click to download';
 const FINE = 'The workbook shows mathematical projections only. The figures are not guaranteed income. Trading forex carries risk.';
 const ROUTE = '/downloads/4xpulse-20-pip-challenge.xlsx';
 // The workbook Demetrius inspected and approved on 2026-12-20
-// (26 tabs; Instructions Step 7 highlighted — bold gold on navy).
-const WORKBOOK_SHA256 = 'e98e5b407e483cb0d480f197944bebe28f8d192562c5ced879d78b9de62aeb5d';
-const WORKBOOK_BYTES = 77481;
+// (26 tabs; Instructions Step 7 highlighted — bold gold on navy;
+// Day 20 closing sentence: "(-$3,784.00 vs target)" now sits directly
+// after the recorded amount, rows 49/50 pulled up, Overview row 39 too).
+const WORKBOOK_SHA256 = '853aa8594c8e421608d8da4b6008f41e77900b68351fa7a03fb1c29b416384ce';
+const WORKBOOK_BYTES = 77463;
 
 function homepageHtml() {
   return views.publicPage({
