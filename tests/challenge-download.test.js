@@ -20,8 +20,8 @@ const ROUTE = '/downloads/4xpulse-20-pip-challenge.xlsx';
 // (26 tabs; Instructions Step 7 highlighted — bold gold on navy;
 // Day 20 closing sentence: "(-$3,784.00 vs target)" now sits directly
 // after the recorded amount, rows 49/50 pulled up, Overview row 39 too).
-const WORKBOOK_SHA256 = '853aa8594c8e421608d8da4b6008f41e77900b68351fa7a03fb1c29b416384ce';
-const WORKBOOK_BYTES = 77463;
+const WORKBOOK_SHA256 = 'd4a9dbbc046a14d5afc9263cf2d051f6bbb435c542f4d3cec9fed049299f672d';
+const WORKBOOK_BYTES = 77480;
 
 function homepageHtml() {
   return views.publicPage({

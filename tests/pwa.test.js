@@ -93,7 +93,7 @@ test('install banner shows on desktop too — no mobile-width gate (owner order 
 });
 
 test('service worker cache version was bumped for the changed app.js', () => {
-  assert.ok(pwa.SERVICE_WORKER_SOURCE.includes('4xpulse-static-v15'), 'static cache is v15');
+  assert.ok(pwa.SERVICE_WORKER_SOURCE.includes('4xpulse-static-v16'), 'static cache is v16');
 });
 
 function homepageHtml() {
