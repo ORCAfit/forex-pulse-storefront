@@ -106,7 +106,7 @@ async function sendMailWithFallback(options) {
   return { sent: false, reason: 'send_failed', error: lastError ? lastError.message : 'send failed' };
 }
 
-function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
+function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl, viaSubscription }) {
   const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
   const posted = new Date(signal.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
   // First purchase only: calculatorUrl is set by the caller when this
@@ -117,11 +117,17 @@ function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
       <h3 style="color:#b8860b">Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
       <p>Because this is your first signal purchase, the Forex Pulse Profit Calculator is yours free — a $49 value. Download it here: <a href="${calculatorUrl}">${calculatorUrl}</a></p>
       <p style="color:#666;font-size:13px">The calculator is a demonstration projection tool — it shows what compounding could look like at the inputs you choose. It is not a promise of results.</p>` : '';
+  // A monthly subscriber gets the same unlocked signal with the same
+  // rules (TP3 as a status word only — see targetRowsHtml); only the
+  // payment line differs, because no $20 changed hands for this signal.
+  const paidLine = viaSubscription
+    ? 'Your 4xPulse Monthly Subscription covers this signal — no $20 per-signal charge. Your signal is now unlocked:'
+    : 'Your $20 payment was received. Your signal is now unlocked:';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your signal is unlocked</h2>
       <p>Hi ${buyerName},</p>
-      <p>Your $20 payment was received. Your signal is now unlocked:</p>
+      <p>${paidLine}</p>
       <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
         <tr><td><b>Pair</b></td><td>${signal.pair}</td></tr>
         <tr><td><b>Direction</b></td><td>${dir}</td></tr>
@@ -137,11 +143,45 @@ function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }) {
     </div>`;
 }
 
-async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calculatorUrl }) {
+async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calculatorUrl, viaSubscription }) {
   return sendMailWithFallback({
     to: buyerEmail,
     subject: `Forex Pulse — your ${signal.pair} ${signal.direction} signal is unlocked`,
-    html: signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl }),
+    html: signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl, viaSubscription }),
+  });
+}
+
+// Subscription welcome email (owner order 2026-12-20): sent once when a
+// $199/month subscription activates. Carries the subscriber's personal
+// link (which unlocks every signal on the site while the subscription
+// is active), the free Profit Calculator link when this email earns the
+// grant (the caller decides — once per email ever, shared with the
+// first-$20-signal rule), and the manage/cancel link (Stripe's hosted
+// customer portal, through this site's redirect). Same SMTP behaviour
+// as every other send here.
+function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl }) {
+  const bonus = calculatorUrl ? `
+      <h3 style="color:#b8860b">Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
+      <p>Your subscription includes the Forex Pulse Profit Calculator free — a $49 value, the same bonus a first $20 signal purchase earns. Download it here: <a href="${calculatorUrl}">${calculatorUrl}</a></p>
+      <p style="color:#666;font-size:13px">The calculator is a demonstration projection tool — it shows what compounding could look like at the inputs you choose. It is not a promise of results.</p>` : '';
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse — your subscription is active</h2>
+      <p>Welcome to the 4xPulse Monthly Subscription — $199 a month. Every D1 signal is now unlocked for you while your subscription is active.</p>
+      <p>Signals post Sunday–Thursday at 5 PM New York time and each new one is emailed to you unlocked — no $20 per signal, no checkout each day.</p>
+      <p><b>Your personal subscriber link</b> (keep it private — anyone with it sees your unlocked signals):<br><a href="${subscriberLink}">${subscriberLink}</a><br>Open it once and this device will show every signal unlocked while your subscription is active.</p>
+      ${bonus}
+      <p>Manage or cancel your subscription any time here: <a href="${manageUrl}">${manageUrl}</a></p>
+      <p style="color:#666;font-size:13px">Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl }) {
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: 'Forex Pulse — your 4xPulse Monthly Subscription is active',
+    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl }),
   });
 }
 
@@ -451,7 +491,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   });
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
   sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml,
   // Email counts as configured when EITHER route is set: with only the
   // fallback configured, sends still go out (via the fallback). The

@@ -24,6 +24,11 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      # Optional: pin the $199/month subscription Price id. Leave unset
+      # and the site creates the Product + Price once through the secret
+      # key and caches the id in its database settings.
+      - key: STRIPE_SUBSCRIPTION_PRICE_ID
+        sync: false
       # Paid voice for the landing-page assistant (ElevenLabs, Starter).
       # Set by hand in the Render dashboard; the key never lives in code.
       # Voice defaults to Rachel (21m00Tcm4TlvDq8ikWAM) unless

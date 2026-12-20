@@ -89,6 +89,13 @@ const TOPICS = [
     reply: 'Each signal costs $20, one-time, no sales tax. The price is the same for every pair. Pay by card through secure Stripe Checkout and the signal unlocks automatically.',
   },
   {
+    id: 'subscription',
+    keys: ['subscription', 'subscribe', 'monthly plan', 'monthly subscription', 'all signals included', 'unlimited signals', 'monthly'],
+    // Facts only from the owner-approved subscription card copy
+    // (2026-12-20) — nothing beyond it.
+    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. Signals post Sunday through Thursday at 5:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
+  },
+  {
     id: 'buy-unlock',
     keys: ['how do i buy', 'how to buy', 'how do i unlock', 'how to unlock', 'unlock a signal', 'unlocking', 'unlock work', 'how does the unlock', 'unlock', 'buy a signal', 'checkout', 'how do i pay', 'how to pay', 'payment', 'pay with card', 'buy now'],
     reply: 'To buy a signal, tap "Signal available — $20" on the pair in the Forex Signals section, enter your name and email, and pay $20 by card through secure Stripe Checkout. The signal unlocks automatically after payment and the details are emailed to you. You also get a link on the confirmation page that you can save and come back to.',

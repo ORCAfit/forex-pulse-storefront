@@ -366,6 +366,22 @@ h3.subhead { color: var(--gold); margin: 18px 0 8px; font-size: 1.05rem; }
    order 2026-12-19). Scoped to this card only — every other .fine on
    the site keeps 0.82rem. */
 .challenge-card .fine { font-size: 0.7rem; }
+/* Monthly Subscription card (2026-12-20): directly under the Challenge
+   card in the same intro offers stack, with the same 640px width and
+   border treatment, so it stays inside the same border as the offers
+   above it. Type matches the Challenge card's quiet sizing. */
+.subscription-card {
+  max-width: 640px;
+  width: 100%;
+  margin: 10px auto 4px;
+  border-radius: 8px;
+}
+.subscription-card h2 { font-size: 0.88rem; margin-bottom: 8px; overflow-wrap: break-word; }
+.subscription-card p { font-size: 0.88rem; }
+.subscription-card .btn { font-size: 0.88rem; padding: 7px 18px; white-space: normal; max-width: 100%; overflow-wrap: break-word; }
+.subscription-card .fine { font-size: 0.7rem; }
+.subscription-card .subscribe-form { margin-top: 10px; }
+.subscription-card .subscribe-form input { width: 100%; margin: 4px 0 8px; }
 .signals-toolbar {
   display: flex;
   justify-content: space-between;

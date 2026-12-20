@@ -92,7 +92,7 @@ function holdReason(replacement) {
     : `Same-pair replacement hold: unpublished publishable ${replacement.pair} D1 draft #${replacement.id} exists.`;
 }
 
-function createTp3RecommendationService({ db, mail }) {
+function createTp3RecommendationService({ db, mail, subscriptions }) {
   const cancelledReason = 'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.';
   function storedFloorValid(recommendation, signal) {
     return !!recommendation.tp2_floor_reached &&
@@ -200,6 +200,18 @@ function createTp3RecommendationService({ db, mail }) {
     }
     const rows = db.syncTp3RecommendationEmails(recommendation, now);
     for (const row of rows) if (row.status !== 'sent') await attemptEmail(row, now);
+    // Subscribers who were active when this signal was published are
+    // recipients too (owner order 2026-12-20), through their own
+    // recorded rows in src/subscriptions.js. Optional dependency: a
+    // service built without it (older tests) behaves exactly as before.
+    // A subscriber-send failure never blocks the buyer or Owner mail.
+    if (subscriptions && typeof subscriptions.sendTp3ForRecommendation === 'function') {
+      try {
+        await subscriptions.sendTp3ForRecommendation(recommendation, now);
+      } catch (e) {
+        console.error('TP3 subscriber recommendation emails failed:', e.message);
+      }
+    }
     // Owner last, so its buyer-email counts are the send-time counts —
     // and still sent when there are no paid buyers at all.
     await attemptOwnerEmails(recommendation.id, now);

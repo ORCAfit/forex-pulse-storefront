@@ -24,8 +24,10 @@ const agent = require('./src/agent');
 const notify = require('./src/notify');
 const health = require('./src/health');
 const fiveNine = require('./src/five-nine-entry');
+const { createSubscriptionService, subscriptionPeriodEndIso } = require('./src/subscriptions');
+const subscriptions = createSubscriptionService({ db, mail });
 const { createTp3RecommendationService } = require('./src/tp3-recommendation');
-const tp3Recommendations = createTp3RecommendationService({ db, mail });
+const tp3Recommendations = createTp3RecommendationService({ db, mail, subscriptions });
 const { createLevelHitEmailService } = require('./src/level-hit-email');
 const levelHitEmails = createLevelHitEmailService({ db, mail });
 const { createDbBackupService } = require('./src/db-backup');
@@ -50,10 +52,22 @@ function notifyLevelHits(newHits) {
   }
 }
 
+// Every path that posts a new signal announces it the same way: the
+// direction-free Telegram / Discord / alert-email notice, plus the
+// unlocked delivery email to every active monthly subscriber
+// (src/subscriptions.js). Both are fire-and-forget — a failure in
+// either can never block posting the signal.
+function announceNewSignal(signal) {
+  notify.postSignalNotice(signal).catch((e) => console.error('Signal notice failed:', e.message));
+  subscriptions.deliverSignalToSubscribers(signal)
+    .catch((e) => console.error('Subscriber delivery failed:', e.message));
+}
+
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const SIGNAL_PRICE_CENTS = 2000; // $20 per signal, no sales tax collected
+const SUBSCRIPTION_PRICE_CENTS = 19900; // $199/month, every D1 signal included
 
 // First-purchase bonus: the Forex Pulse Profit Calculator (.xlsx) is free
 // with a buyer's FIRST paid signal order only (a $49 value). The file
@@ -98,13 +112,28 @@ app.post('/webhooks/stripe', express.raw({ type: 'application/json' }), async (r
   }
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object;
-    // Signal orders and indicator orders share the webhook; metadata.kind
-    // (set when the Checkout session is created) tells them apart.
+    // Signal orders, indicator orders and subscriptions share the
+    // webhook; metadata.kind (set when the Checkout session is created)
+    // tells them apart.
     if (session.metadata && session.metadata.kind === 'indicator') {
       await fulfillIndicatorOrder(session, 'webhook');
+    } else if (session.metadata && session.metadata.kind === 'subscription') {
+      await activateSubscriptionFromSession(session, 'webhook');
     } else {
       await fulfillOrder(session, 'webhook');
     }
+  }
+  // Subscription lifecycle: keep the local row's status and
+  // current_period_end current so the access rule (active, or
+  // cancelled with paid time left) is always read from fresh data.
+  if (event.type === 'customer.subscription.updated') {
+    subscriptions.handleSubscriptionUpdated(event.data.object);
+  }
+  if (event.type === 'customer.subscription.deleted') {
+    subscriptions.handleSubscriptionDeleted(event.data.object);
+  }
+  if (event.type === 'invoice.payment_failed') {
+    subscriptions.handleInvoicePaymentFailed(event.data.object);
   }
   res.json({ received: true });
 });
@@ -207,6 +236,16 @@ function unlockedSignalIds(req) {
       if (o && o.status === 'paid') ids.add(o.signal_id);
     }
   } catch (_) { /* ignore bad cookie */ }
+  // Monthly subscriber (personal link cookie, set by /s/:token): while
+  // their access is live, every open signal renders unlocked for them.
+  // An inactive or expired subscription adds nothing — the normal
+  // locked view, exactly as for everyone else.
+  try {
+    const sub = db.getSubscriberByToken(req.cookies.fp_sub || '');
+    if (sub && db.subscriberHasAccess(sub)) {
+      for (const s of db.listSignals('open')) ids.add(s.id);
+    }
+  } catch (_) { /* ignore */ }
   return ids;
 }
 
@@ -285,6 +324,70 @@ async function fulfillIndicatorOrder(session, source) {
   await sendIndicatorEmailForOrder(paid);
   console.log(`[${source}] Indicator order #${paid.id} paid; ${paid.product} ($${(paid.amount_cents / 100).toFixed(2)}) for ${paid.buyer_email}`);
   return db.getIndicatorOrder(paid.id);
+}
+
+// --- monthly subscription --------------------------------------------------
+// Activate a subscriber from a completed subscription Checkout session
+// (webhook or the /success return — both call this, and the service is
+// idempotent, so whichever lands second changes nothing). The Stripe
+// subscription object is the source for status and the paid-through
+// date; the email comes from the Checkout session.
+async function activateSubscriptionFromSession(session, source) {
+  if (!stripe || !session.subscription) return null;
+  try {
+    const sub = await stripe.subscriptions.retrieve(String(session.subscription));
+    // Never activate (or welcome-email) a subscription Stripe has not
+    // actually started collecting on.
+    if (['incomplete', 'incomplete_expired', 'unpaid'].includes(sub.status)) {
+      console.log(`[${source}] Subscription ${sub.id} not activated — Stripe status ${sub.status}.`);
+      return null;
+    }
+    const email = session.customer_email
+      || (session.customer_details && session.customer_details.email) || null;
+    const subscriber = await subscriptions.activateFromCheckout({
+      email,
+      customerId: session.customer ? String(session.customer) : (sub.customer ? String(sub.customer) : null),
+      subscriptionId: sub.id,
+      status: sub.status,
+      currentPeriodEnd: subscriptionPeriodEndIso(sub),
+    });
+    if (subscriber) {
+      console.log(`[${source}] Subscription ${sub.id} active for ${subscriber.email} (status ${sub.status}).`);
+    }
+    return subscriber;
+  } catch (e) {
+    console.error(`[${source}] Subscription activation failed:`, e.message);
+    return null;
+  }
+}
+
+// The $199/month Stripe Price, resolved once and reused: the env
+// override wins, then the id cached in the DB settings, then a fresh
+// Product + Price created through the existing secret key (and cached,
+// so restarts and redeploys reuse the same Price). The secret key
+// itself is never printed or stored anywhere new.
+let subscriptionPriceIdPromise = null;
+async function getSubscriptionPriceId() {
+  if (process.env.STRIPE_SUBSCRIPTION_PRICE_ID) return process.env.STRIPE_SUBSCRIPTION_PRICE_ID;
+  const cached = db.getSetting('stripe_subscription_price_id');
+  if (cached) return cached;
+  if (!subscriptionPriceIdPromise) {
+    subscriptionPriceIdPromise = (async () => {
+      const product = await stripe.products.create({
+        name: '4xPulse Monthly Subscription',
+        description: 'Every D1 signal, unlocked. Signals post Sunday–Thursday at 5 PM New York time.',
+      });
+      const price = await stripe.prices.create({
+        product: product.id,
+        currency: 'usd',
+        unit_amount: SUBSCRIPTION_PRICE_CENTS,
+        recurring: { interval: 'month' },
+      });
+      db.setSetting('stripe_subscription_price_id', price.id);
+      return price.id;
+    })().catch((e) => { subscriptionPriceIdPromise = null; throw e; });
+  }
+  return subscriptionPriceIdPromise;
 }
 
 // --- public routes ---------------------------------------------------------
@@ -641,6 +744,77 @@ app.post('/api/indicator-orders', async (req, res) => {
   }
 });
 
+// Start a monthly-subscription checkout: Stripe Checkout in
+// subscription mode against the one $199/month Price. Mirrors the
+// signal and indicator checkout shapes; the webhook and /success
+// activate the subscriber from the completed session.
+app.post('/api/subscribe', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!name || !email || !email.includes('@')) {
+    return res.status(400).json({ error: 'Please enter your name and a valid email.' });
+  }
+  if (!stripe) {
+    return res.status(503).json({ error: 'Checkout is not available right now. Please try again later.' });
+  }
+  try {
+    const priceId = await getSubscriptionPriceId();
+    const session = await stripe.checkout.sessions.create({
+      mode: 'subscription',
+      line_items: [{ price: priceId, quantity: 1 }],
+      customer_email: email,
+      metadata: { kind: 'subscription' },
+      subscription_data: { metadata: { kind: 'subscription' } },
+      success_url: `${BASE_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${BASE_URL}/?checkout=cancelled`,
+    });
+    res.json({ checkoutUrl: session.url });
+  } catch (e) {
+    console.error('Subscribe error:', e.message);
+    res.status(500).json({ error: 'Could not start checkout. Please try again.' });
+  }
+});
+
+// Personal subscriber link: visiting it with a live subscription sets
+// the subscriber cookie and lands on the homepage, where every open
+// signal renders unlocked. An unknown, inactive or expired token sets
+// nothing and lands on the same homepage in the normal locked view —
+// the response is identical either way, so a bad link reveals nothing.
+app.get('/s/:token', (req, res) => {
+  const sub = db.getSubscriberByToken(req.params.token);
+  if (sub && db.subscriberHasAccess(sub)) {
+    res.cookie('fp_sub', sub.access_token, {
+      httpOnly: true, sameSite: 'lax', secure: BASE_URL.startsWith('https'),
+      maxAge: 1000 * 60 * 60 * 24 * 30, path: '/',
+    });
+  }
+  res.redirect('/');
+});
+
+// Manage / cancel: sends the subscriber to Stripe's hosted customer
+// portal for THEIR subscription (no login needed — the personal token
+// is the credential, same as the unlock links). Needs the customer
+// portal switched on in the Stripe dashboard; if Stripe refuses
+// because it is not configured, the page says so plainly instead of
+// erroring.
+app.get('/subscription/manage/:token', async (req, res) => {
+  const sub = db.getSubscriberByToken(req.params.token);
+  if (!sub) return res.redirect('/');
+  if (!stripe || !sub.stripe_customer_id) {
+    return res.status(503).send(views.layout('Manage subscription', `<section class="card narrow"><h2>Manage your subscription</h2><p>Subscription management is not available right now. Please try again later.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`));
+  }
+  try {
+    const portal = await stripe.billingPortal.sessions.create({
+      customer: sub.stripe_customer_id,
+      return_url: `${BASE_URL}/`,
+    });
+    res.redirect(portal.url);
+  } catch (e) {
+    console.error('Billing portal error:', e.message);
+    res.status(503).send(views.layout('Manage subscription', `<section class="card narrow"><h2>Manage your subscription</h2><p>Subscription management is not available right now. Please try again later.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`));
+  }
+});
+
 // Return from Stripe Checkout — verify payment server-side (covers webhooks
 // that arrive late) and show the unlocked signal.
 app.get('/success', async (req, res) => {
@@ -656,6 +830,19 @@ app.get('/success', async (req, res) => {
         return res.send(views.indicatorSuccessPage({ order: paid, emailSent: paid.email_status === 'sent' }));
       }
       return res.send(views.indicatorSuccessPage({ order: null }));
+    }
+    // Monthly subscription: activate the subscriber (idempotent with
+    // the webhook), set their cookie on this device too, and show the
+    // subscription confirmation with their personal link.
+    if (session.metadata && session.metadata.kind === 'subscription') {
+      const subscriber = await activateSubscriptionFromSession(session, 'success-page');
+      if (subscriber && db.subscriberHasAccess(subscriber)) {
+        res.cookie('fp_sub', subscriber.access_token, {
+          httpOnly: true, sameSite: 'lax', secure: BASE_URL.startsWith('https'),
+          maxAge: 1000 * 60 * 60 * 24 * 30, path: '/',
+        });
+      }
+      return res.send(views.subscriptionSuccessPage({ subscriber }));
     }
     let order = db.getOrderBySession(session.id);
     if (session.payment_status === 'paid' && order) {
@@ -738,7 +925,16 @@ app.get('/download/:token/:product', (req, res) => {
 // instead of a broken download.
 app.get('/calculator/:token', (req, res) => {
   const order = db.getOrderByToken(req.params.token);
-  if (!order || order.status !== 'paid' || !db.isFirstPaidSignalOrder(order)) {
+  // A monthly subscriber reaches this same gated route with their
+  // personal token when the subscription granted them the calculator
+  // (decided once per email ever at activation — src/subscriptions.js).
+  // The order side is unchanged, and isFirstPaidSignalOrder now also
+  // refuses an email that already holds a subscription grant, so the
+  // calculator can never be granted twice across the two paths.
+  const sub = !order ? db.getSubscriberByToken(req.params.token) : null;
+  const eligible = (order && order.status === 'paid' && db.isFirstPaidSignalOrder(order))
+    || (sub && sub.calculator_granted === 1);
+  if (!eligible) {
     return res.status(404).send('Download not found. The Forex Pulse Profit Calculator is free with your first $20 signal purchase — if this was your first purchase, use the download link from your success page or unlock link.');
   }
   const fullPath = path.join(indicators.DOWNLOADS_DIR, CALCULATOR_FILE);
@@ -807,6 +1003,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     indicatorOrders: db.listIndicatorOrders(),
     leads: db.listLeads(),
     alertSubscribers: db.listAlertSubscribers(),
+    subscribers: db.listSubscribers(),
     pairStats: db.pairWinLoss(),
     todayPairStats: todayStats,
     // Owner-only auto-built daily summary (same builder as the public
@@ -842,9 +1039,10 @@ app.post('/owner/signals', auth.requireOwner, (req, res) => {
   const err = validSignalInput(direction, pair, entry, take_profit, stop_loss);
   if (err) return res.redirect(`/owner?error=${encodeURIComponent(err)}`);
   const signal = db.createSignal({ pair, direction, entry: Number(entry), takeProfit: Number(take_profit), stopLoss: Number(stop_loss) });
-  // 5 PM notice to Telegram + Discord (direction-free; see src/notify.js).
+  // 5 PM notice to Telegram + Discord (direction-free; see src/notify.js),
+  // plus the unlocked email to every active monthly subscriber.
   // Fire and forget — a notice failure must never block posting the signal.
-  notify.postSignalNotice(signal).catch((e) => console.error('Signal notice failed:', e.message));
+  announceNewSignal(signal);
   res.redirect('/owner?notice=' + encodeURIComponent(`${direction} signal for ${pair} posted.`));
 });
 
@@ -1018,7 +1216,7 @@ app.post('/owner/five-nine-entry/:id/publish', auth.requireOwner, (req, res) => 
   const { signal, created } = db.publishFiveNineDraft(draft.id, fiveNine.publicPair(draft.pair));
   if (!signal) return res.redirect('/owner?error=' + encodeURIComponent('That draft could not be published.'));
   if (created) {
-    notify.postSignalNotice(signal).catch((e) => console.error('Signal notice failed:', e.message));
+    announceNewSignal(signal);
   }
   return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} D1 signal published from the Five Nine Entry draft.`));
 });
@@ -1086,6 +1284,36 @@ app.post('/owner/alert-subscribers/:id/resubscribe', auth.requireOwner, (req, re
 app.post('/owner/alert-subscribers/:id/delete', auth.requireOwner, (req, res) => {
   db.deleteAlertSubscriber(Number(req.params.id));
   res.redirect('/owner');
+});
+
+// Monthly subscribers (Owner view only): Resend link re-sends the
+// welcome email (personal link, calculator link if granted, manage
+// link). Revoke ends site access immediately (status 'revoked', paid
+// period closed at the revoke moment) and asks Stripe to cancel the
+// subscription so it cannot renew or reactivate the row.
+app.post('/owner/subscribers/:id/resend-link', auth.requireOwner, async (req, res) => {
+  const sub = db.getSubscriber(Number(req.params.id));
+  if (!sub) return res.redirect('/owner?error=' + encodeURIComponent('Subscriber not found.'));
+  const updated = await subscriptions.sendWelcome(sub, { force: true });
+  if (updated && updated.welcome_email_status === 'sent') {
+    return res.redirect('/owner?notice=' + encodeURIComponent(`Subscriber link re-sent to ${sub.email}.`));
+  }
+  return res.redirect('/owner?error=' + encodeURIComponent(`Could not send the subscriber link to ${sub.email} — check the welcome-email status in the Monthly subscribers list.`));
+});
+
+app.post('/owner/subscribers/:id/revoke', auth.requireOwner, async (req, res) => {
+  const sub = db.getSubscriber(Number(req.params.id));
+  if (!sub) return res.redirect('/owner?error=' + encodeURIComponent('Subscriber not found.'));
+  db.revokeSubscriber(sub.id);
+  if (stripe && sub.stripe_subscription_id) {
+    try {
+      await stripe.subscriptions.cancel(sub.stripe_subscription_id);
+    } catch (e) {
+      console.error(`Revoke: Stripe cancel for ${sub.stripe_subscription_id} failed:`, e.message);
+      return res.redirect('/owner?notice=' + encodeURIComponent(`Access revoked for ${sub.email} on the site. The Stripe cancel did not go through — cancel subscription ${sub.stripe_subscription_id} in the Stripe dashboard to stop renewal.`));
+    }
+  }
+  res.redirect('/owner?notice=' + encodeURIComponent(`Access revoked for ${sub.email}.`));
 });
 
 // Posting-window queue: recheck each minute and once at startup. The

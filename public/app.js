@@ -262,6 +262,45 @@
     }
   });
 
+  // Monthly subscription: same Stripe Checkout pattern as the signal
+  // and indicator purchases — name + email, then a subscription-mode
+  // Checkout session (POST /api/subscribe) and off to Stripe.
+  document.addEventListener('submit', async function (e) {
+    const form = e.target.closest('.subscribe-form');
+    if (!form) return;
+    e.preventDefault();
+    const name = form.querySelector('input[name="name"]').value.trim();
+    const email = form.querySelector('input[name="email"]').value.trim();
+    if (!name || !email || email.indexOf('@') < 0) {
+      alert('Please enter your name and a valid email.');
+      return;
+    }
+    trackEvent('buy_click');
+    const btn = form.querySelector('button[type="submit"]');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Starting secure checkout…';
+    try {
+      const res = await fetch('/api/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, email: email }),
+      });
+      const data = await res.json();
+      if (data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+      } else {
+        alert(data.error || 'Could not start checkout. Please try again.');
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    } catch (err) {
+      alert('Could not start checkout. Please try again.');
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
   const refreshBtn = document.getElementById('refresh-btn');
   if (refreshBtn) refreshBtn.addEventListener('click', refreshPrices);
 

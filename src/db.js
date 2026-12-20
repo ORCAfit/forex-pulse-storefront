@@ -141,6 +141,77 @@ db.exec(`
     count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, metric)
   );
+  -- Small key/value store for site-level facts the code itself must
+  -- remember across restarts (today: the Stripe subscription price id,
+  -- created once through the API and reused after — see server.js).
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+  );
+  -- Monthly subscription (owner order 2026-12-20): one row per Stripe
+  -- subscription for the $199/month all-signals plan. There are no
+  -- customer accounts on this site: the row is keyed by the buyer's
+  -- email, and access runs through the unguessable access_token (the
+  -- personal subscriber link /s/<token>). status mirrors Stripe
+  -- ('active', 'trialing', 'past_due', 'canceled', ...) plus the local
+  -- 'revoked' the Owner revoke control sets. current_period_end is the
+  -- paid-through instant (ISO): access runs to the end of the paid
+  -- month even after a cancel, then stops (see subscriberHasAccess).
+  -- calculator_granted records that this email already received the
+  -- free Profit Calculator through the subscription, so the shared
+  -- once-per-email-ever rule can keep it from ever going out twice.
+  CREATE TABLE IF NOT EXISTS subscribers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active',
+    current_period_end TEXT,
+    access_token TEXT NOT NULL UNIQUE,
+    calculator_granted INTEGER NOT NULL DEFAULT 0,
+    welcome_email_status TEXT NOT NULL DEFAULT 'pending' CHECK (welcome_email_status IN ('pending','sent','failed','not_configured')),
+    welcome_email_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_subscribers_token ON subscribers(access_token);
+  CREATE INDEX IF NOT EXISTS idx_subscribers_subscription ON subscribers(stripe_subscription_id);
+  -- One row per signal per subscriber who was ACTIVE when that signal
+  -- was published: the record that the unlocked signal email was
+  -- delivered to them (src/subscriptions.js). It is also the recipient
+  -- list for that signal's TP3 close-recommendation email — a
+  -- subscriber counts as a recipient of exactly the signals published
+  -- while they were active, never of earlier or later ones.
+  CREATE TABLE IF NOT EXISTS signal_subscriber_deliveries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id),
+    email TEXT NOT NULL,
+    email_status TEXT NOT NULL DEFAULT 'pending' CHECK (email_status IN ('pending','sent','failed','not_configured')),
+    email_error TEXT,
+    created_at TEXT NOT NULL,
+    sent_at TEXT,
+    UNIQUE (signal_id, subscriber_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_sub_deliveries_signal ON signal_subscriber_deliveries(signal_id);
+  -- TP3 close-recommendation emails to subscribers: one row per
+  -- recommendation per delivered subscriber, mirroring the paid-order
+  -- rows in signal_tp3_recommendation_emails. UNIQUE makes release
+  -- retries and resends duplicate-safe; a sent row is never resent.
+  CREATE TABLE IF NOT EXISTS signal_tp3_recommendation_subscriber_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recommendation_id INTEGER NOT NULL REFERENCES signal_tp3_recommendations(id),
+    signal_id INTEGER NOT NULL REFERENCES signals(id),
+    subscriber_id INTEGER NOT NULL REFERENCES subscribers(id),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sent_at TEXT,
+    UNIQUE (signal_id, subscriber_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_tp3_sub_emails_rec ON signal_tp3_recommendation_subscriber_emails(recommendation_id);
 `);
 
 // --- Five Nine Entry migrations (backward compatible) ---------------------
@@ -461,8 +532,29 @@ function countEarlierPaidSignalOrders(email, excludeOrderId) {
   return row ? row.n : 0;
 }
 
+function countPaidSignalOrders(email) {
+  const row = db.prepare(
+    "SELECT COUNT(*) AS n FROM orders WHERE LOWER(buyer_email) = LOWER(?) AND status = 'paid'"
+  ).get(email);
+  return row ? row.n : 0;
+}
+
+// The calculator grant is once per email EVER, across both paths that
+// can give it: the first paid $20 signal order (above) and a new
+// monthly subscription (below). A subscription grant is recorded on the
+// subscriber row; this check is what stops a later first signal order
+// from granting the calculator a second time to the same email.
+function subscriberCalculatorGranted(email) {
+  if (!email) return false;
+  const row = db.prepare(
+    'SELECT COUNT(*) AS n FROM subscribers WHERE LOWER(email) = LOWER(?) AND calculator_granted = 1'
+  ).get(email);
+  return row ? row.n > 0 : false;
+}
+
 function isFirstPaidSignalOrder(order) {
   if (!order || order.status !== 'paid') return false;
+  if (subscriberCalculatorGranted(order.buyer_email)) return false;
   return countEarlierPaidSignalOrders(order.buyer_email, order.id) === 0;
 }
 
@@ -556,6 +648,193 @@ function setAlertSubscriberActive(id, active) {
 
 function deleteAlertSubscriber(id) {
   db.prepare('DELETE FROM alert_subscribers WHERE id = ?').run(id);
+}
+
+// --- Settings (key/value) -------------------------------------------------
+function getSetting(key) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row ? row.value : null;
+}
+
+function setSetting(key, value) {
+  db.prepare(`INSERT INTO settings (key, value) VALUES (?,?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, value == null ? null : String(value));
+  return getSetting(key);
+}
+
+// --- Monthly subscribers ($199/month, owner order 2026-12-20) -------------
+// Access rule (owner's wording): a subscriber is active while the
+// subscription is active, or cancelled but the paid period has not
+// ended yet — access runs to the end of the month they paid for, then
+// stops. 'revoked' (the Owner control) ends access at once: the revoke
+// also moves current_period_end to the revoke moment, so this rule
+// returns false for it from then on.
+function subscriberHasAccess(subscriber, now) {
+  if (!subscriber) return false;
+  if (subscriber.status === 'active' || subscriber.status === 'trialing') return true;
+  if (!subscriber.current_period_end) return false;
+  const t = (now || new Date()).getTime();
+  return new Date(subscriber.current_period_end).getTime() > t;
+}
+
+// Create or refresh the row for one Stripe subscription. Keyed by the
+// Stripe subscription id when present, else by email. The access token
+// is generated once (by the caller, only for a brand-new row) and never
+// changes afterwards, so a subscriber's personal link stays stable
+// across renewals, webhook retries and success-page replays.
+function upsertSubscriber({ email, stripeCustomerId, stripeSubscriptionId, status, currentPeriodEnd, accessToken }) {
+  const ts = nowIso();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  let existing = null;
+  if (stripeSubscriptionId) {
+    existing = db.prepare('SELECT * FROM subscribers WHERE stripe_subscription_id = ?').get(stripeSubscriptionId) || null;
+  }
+  if (!existing && cleanEmail) {
+    existing = db.prepare('SELECT * FROM subscribers WHERE LOWER(email) = LOWER(?)').get(cleanEmail) || null;
+  }
+  if (!existing) {
+    const r = db.prepare(`INSERT INTO subscribers
+      (email, stripe_customer_id, stripe_subscription_id, status, current_period_end,
+       access_token, calculator_granted, welcome_email_status, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,0,'pending',?,?)`)
+      .run(cleanEmail, stripeCustomerId || null, stripeSubscriptionId || null,
+        status || 'active', currentPeriodEnd || null, accessToken, ts, ts);
+    return { subscriber: getSubscriber(r.lastInsertRowid), created: true };
+  }
+  db.prepare(`UPDATE subscribers SET email = ?, stripe_customer_id = COALESCE(?, stripe_customer_id),
+    stripe_subscription_id = COALESCE(?, stripe_subscription_id), status = ?,
+    current_period_end = COALESCE(?, current_period_end), updated_at = ? WHERE id = ?`)
+    .run(cleanEmail || existing.email, stripeCustomerId || null, stripeSubscriptionId || null,
+      status || existing.status, currentPeriodEnd || null, ts, existing.id);
+  return { subscriber: getSubscriber(existing.id), created: false };
+}
+
+function getSubscriber(id) {
+  return db.prepare('SELECT * FROM subscribers WHERE id = ?').get(id) || null;
+}
+
+function getSubscriberByToken(token) {
+  if (!token) return null;
+  return db.prepare('SELECT * FROM subscribers WHERE access_token = ?').get(token) || null;
+}
+
+function getSubscriberByEmail(email) {
+  if (!email) return null;
+  return db.prepare('SELECT * FROM subscribers WHERE LOWER(email) = LOWER(?)').get(String(email).trim()) || null;
+}
+
+function getSubscriberBySubscriptionId(subscriptionId) {
+  if (!subscriptionId) return null;
+  return db.prepare('SELECT * FROM subscribers WHERE stripe_subscription_id = ?').get(subscriptionId) || null;
+}
+
+function listSubscribers() {
+  return db.prepare('SELECT * FROM subscribers ORDER BY created_at DESC, id DESC').all();
+}
+
+// Subscribers whose access is live right now (the publish-delivery list).
+function listActiveSubscribers(now) {
+  return listSubscribers().filter((s) => subscriberHasAccess(s, now));
+}
+
+// Stripe lifecycle sync (customer.subscription.updated / .deleted and
+// invoice.payment_failed): keep status and current_period_end current.
+// A locally revoked row is never resurrected by a late Stripe event.
+function updateSubscriberFromStripe(subscriptionId, { status, currentPeriodEnd }) {
+  const existing = getSubscriberBySubscriptionId(subscriptionId);
+  if (!existing || existing.status === 'revoked') return existing;
+  db.prepare('UPDATE subscribers SET status = ?, current_period_end = COALESCE(?, current_period_end), updated_at = ? WHERE id = ?')
+    .run(status || existing.status, currentPeriodEnd || null, nowIso(), existing.id);
+  return getSubscriber(existing.id);
+}
+
+function setSubscriberCalculatorGranted(id) {
+  db.prepare('UPDATE subscribers SET calculator_granted = 1, updated_at = ? WHERE id = ?').run(nowIso(), id);
+  return getSubscriber(id);
+}
+
+function setSubscriberWelcomeEmailStatus(id, status, error) {
+  db.prepare('UPDATE subscribers SET welcome_email_status = ?, welcome_email_error = ?, updated_at = ? WHERE id = ?')
+    .run(status, error || null, nowIso(), id);
+  return getSubscriber(id);
+}
+
+// Owner revoke: access ends now. The Stripe-side cancel is attempted by
+// the route (best effort); this row change alone stops site access and
+// deliveries, and updateSubscriberFromStripe never undoes it.
+function revokeSubscriber(id) {
+  const ts = nowIso();
+  db.prepare("UPDATE subscribers SET status = 'revoked', current_period_end = ?, updated_at = ? WHERE id = ?")
+    .run(ts, ts, id);
+  return getSubscriber(id);
+}
+
+// --- Subscriber signal deliveries ------------------------------------------
+// INSERT OR IGNORE per (signal, subscriber): a publish retry can never
+// record — or email — the same delivery twice.
+function recordSubscriberDelivery(signalId, subscriber) {
+  const ts = nowIso();
+  const r = db.prepare(`INSERT OR IGNORE INTO signal_subscriber_deliveries
+    (signal_id, subscriber_id, email, email_status, created_at) VALUES (?,?,?,'pending',?)`)
+    .run(signalId, subscriber.id, subscriber.email, ts);
+  if (!r.changes) {
+    return db.prepare('SELECT * FROM signal_subscriber_deliveries WHERE signal_id = ? AND subscriber_id = ?')
+      .get(signalId, subscriber.id);
+  }
+  return db.prepare('SELECT * FROM signal_subscriber_deliveries WHERE id = ?').get(r.lastInsertRowid);
+}
+
+function listSubscriberDeliveriesForSignal(signalId) {
+  return db.prepare('SELECT * FROM signal_subscriber_deliveries WHERE signal_id = ? ORDER BY id').all(signalId);
+}
+
+function getSubscriberDelivery(id) {
+  return db.prepare('SELECT * FROM signal_subscriber_deliveries WHERE id = ?').get(id) || null;
+}
+
+function setSubscriberDeliveryEmailResult(id, status, error) {
+  const ts = nowIso();
+  db.prepare(`UPDATE signal_subscriber_deliveries SET email_status = ?, email_error = ?,
+    sent_at = CASE WHEN ? = 'sent' THEN ? ELSE sent_at END WHERE id = ?`)
+    .run(status, error || null, status, ts, id);
+  return getSubscriberDelivery(id);
+}
+
+// --- TP3 close-recommendation emails to subscribers -------------------------
+// Recipients are exactly the subscribers who were delivered this signal
+// (signal_subscriber_deliveries) — the same recipient rule as the paid
+// orders, one recorded row each, sent at most once.
+function syncTp3RecommendationSubscriberEmails(recommendation, now) {
+  const ts = (now || new Date()).toISOString();
+  const delivered = listSubscriberDeliveriesForSignal(recommendation.signal_id);
+  for (const d of delivered) {
+    db.prepare(`INSERT OR IGNORE INTO signal_tp3_recommendation_subscriber_emails
+      (recommendation_id, signal_id, subscriber_id, status, attempts, created_at, updated_at)
+      VALUES (?,?,?,'pending',0,?,?)`).run(recommendation.id, recommendation.signal_id, d.subscriber_id, ts, ts);
+  }
+  return listTp3RecommendationSubscriberEmails(recommendation.id);
+}
+
+function listTp3RecommendationSubscriberEmails(recommendationId) {
+  return db.prepare(`SELECT e.*, s.email AS subscriber_email
+    FROM signal_tp3_recommendation_subscriber_emails e
+    JOIN subscribers s ON s.id = e.subscriber_id
+    WHERE e.recommendation_id = ? ORDER BY e.id`).all(recommendationId);
+}
+
+function getTp3RecommendationSubscriberEmail(id) {
+  return db.prepare(`SELECT e.*, s.email AS subscriber_email
+    FROM signal_tp3_recommendation_subscriber_emails e
+    JOIN subscribers s ON s.id = e.subscriber_id
+    WHERE e.id = ?`).get(id) || null;
+}
+
+function setTp3RecommendationSubscriberEmailResult(id, status, error, now) {
+  const ts = (now || new Date()).toISOString();
+  db.prepare(`UPDATE signal_tp3_recommendation_subscriber_emails SET status = ?, attempts = attempts + 1,
+    last_error = ?, updated_at = ?, sent_at = ? WHERE id = ?`)
+    .run(status, error || null, ts, status === 'sent' ? ts : null, id);
+  return getTp3RecommendationSubscriberEmail(id);
 }
 
 // --- Nightly database backups (Build Two, 2026-12-19) -------------------
@@ -1020,6 +1299,16 @@ module.exports = {
   createOrder, getOrder, getOrderByToken, getOrderBySession, setOrderSession,
   markOrderPaid, setOrderEmailStatus, listOrders, countWonLost, pairWinLoss,
   countEarlierPaidSignalOrders, isFirstPaidSignalOrder,
+  countPaidSignalOrders, subscriberCalculatorGranted,
+  getSetting, setSetting,
+  subscriberHasAccess, upsertSubscriber, getSubscriber, getSubscriberByToken,
+  getSubscriberByEmail, getSubscriberBySubscriptionId, listSubscribers,
+  listActiveSubscribers, updateSubscriberFromStripe, setSubscriberCalculatorGranted,
+  setSubscriberWelcomeEmailStatus, revokeSubscriber,
+  recordSubscriberDelivery, listSubscriberDeliveriesForSignal,
+  getSubscriberDelivery, setSubscriberDeliveryEmailResult,
+  syncTp3RecommendationSubscriberEmails, listTp3RecommendationSubscriberEmails,
+  getTp3RecommendationSubscriberEmail, setTp3RecommendationSubscriberEmailResult,
   createLead, getLead, listLeads, setLeadContacted, deleteLead,
   subscribeAlert, getAlertSubscriber, listAlertSubscribers,
   listActiveAlertSubscribers, countActiveAlertSubscribers,
