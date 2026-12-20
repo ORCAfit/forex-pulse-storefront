@@ -16,11 +16,10 @@ const HEADING = '4xPulse 20 Pip Challenge (Excel) — FREE';
 const BUTTON = '4xPulse 20 Pip Challenge — free, click to download';
 const FINE = 'The workbook shows mathematical projections only. The figures are not guaranteed income. Trading forex carries risk.';
 const ROUTE = '/downloads/4xpulse-20-pip-challenge.xlsx';
-// The final workbook Demetrius inspected and approved on 2026-12-19
-// (26 tabs; cover styling fix, two labeled Overview totals, Day 20
-// combined view).
-const WORKBOOK_SHA256 = 'd26c786a46d2dd3fca099fe7f2445d5b2dc8643b60a11f4c188523d111fe43d3';
-const WORKBOOK_BYTES = 78167;
+// The workbook Demetrius inspected and approved on 2026-12-20
+// (26 tabs; Instructions Step 7 highlighted — bold gold on navy).
+const WORKBOOK_SHA256 = 'e98e5b407e483cb0d480f197944bebe28f8d192562c5ced879d78b9de62aeb5d';
+const WORKBOOK_BYTES = 77481;
 
 function homepageHtml() {
   return views.publicPage({
