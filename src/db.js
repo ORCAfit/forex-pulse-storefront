@@ -232,11 +232,11 @@ db.exec(`
     tp1: 'REAL', tp2: 'REAL', tp3_status: 'TEXT', tp3_price: 'REAL',
     tp3_time: 'TEXT', timeframe: 'TEXT', source: 'TEXT',
     tp1_hit_at: 'TEXT', tp2_hit_at: 'TEXT', sl_hit_at: 'TEXT',
-    // Which automatic finish line closed the signal ('tp3' or 'sl'),
-    // set only by the 2026-12-19 auto won/lost recording; NULL for
-    // hand-closed and still-open signals. The TP3 email paths use it to
-    // tell a TP3-closed signal (its TP3 emails stay live) from a
-    // hand-closed one (the closing email supersedes them).
+    // Which automatic finish line closed the signal ('tp1', 'tp3' or
+    // 'sl'), set only by the automatic won/lost recording; NULL for
+    // hand-closed and still-open signals. The TP3 release path uses it
+    // to tell a system-closed signal (still releasable) from a
+    // hand-closed one (which supersedes the recommendation).
     auto_result: 'TEXT',
   };
   for (const [name, type] of Object.entries(add)) {
@@ -273,10 +273,11 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_fne_drafts_status ON five_nine_entry_drafts(status);
-  -- One row per paid order per manually closed signal: the closing
-  -- email's own record, so a repeated click can never resend a sent
-  -- email and an unsent one (SMTP missing or failed) stays visible in
-  -- the Owner area with a resend control. status is
+  -- Legacy (pre-2026-12-21): one row per paid order per manually
+  -- closed signal — the closing email's own record. Since the owner's
+  -- 2026-12-21 order, a manual close creates and sends NO buyer
+  -- email, so nothing writes this table anymore; it is retained only
+  -- so any historical rows stay readable. status is
   -- pending | sent | failed; "pending" includes email not configured.
   CREATE TABLE IF NOT EXISTS signal_closing_emails (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -293,10 +294,13 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_closing_emails_signal ON signal_closing_emails(signal_id);
   -- TP3 close recommendation: one private control row per published
-  -- three-target signal, plus one email row per paid order. The control
-  -- row can be queued for the 5 PM posting-window recheck, held because
-  -- a same-pair replacement exists, ready to send, or cancelled when a
-  -- manual close supersedes it. It never closes the signal itself.
+  -- three-target signal. (Buyer email rows in the table below are
+  -- legacy: since 2026-12-21 a release creates and sends no customer
+  -- email — only the private Owner email rows further down.) The
+  -- control row can be queued for the 5 PM posting-window recheck,
+  -- held because a same-pair replacement exists, ready (released), or
+  -- cancelled when a manual close supersedes it. It never closes the
+  -- signal itself.
   CREATE TABLE IF NOT EXISTS signal_tp3_recommendations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     signal_id INTEGER NOT NULL UNIQUE REFERENCES signals(id),
@@ -1103,10 +1107,11 @@ function publishFiveNineDraft(id, publicPairName) {
   }
 }
 
-// --- Closing emails (one per paid order, manual close only) ---------------
-// Rows are created for the paid orders of exactly this signal, and the
-// UNIQUE (signal_id, order_id) makes a repeated close or resend safe:
-// a sent row is never sent again.
+// --- Closing emails (legacy) ----------------------------------------------
+// Retained for historical rows only: since 2026-12-21 the manual-close
+// handler creates and sends no closing email, so nothing calls
+// createClosingEmails anymore. The UNIQUE (signal_id, order_id) made a
+// repeated close or resend safe while the emails existed.
 function createClosingEmails(signalId, result) {
   const ts = nowIso();
   const paid = db.prepare("SELECT * FROM orders WHERE signal_id = ? AND status = 'paid' ORDER BY id").all(signalId);

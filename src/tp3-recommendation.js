@@ -26,6 +26,15 @@
  * their own row so retries and restarts cannot duplicate it. Queued, held and
  * cancelled-before-release recommendations send no Owner email, and no
  * TP3 recommendation is ever posted to the public Telegram or Discord.
+ *
+ * No customer email on release (owner order, 2026-12-21): a release
+ * used to email the signal's paid buyers and its delivered subscribers
+ * a generic "signal completed" note. That told them the pair had
+ * flipped or finished — and a customer could ride the reversal without
+ * paying for the next signal — so the customer emails were removed
+ * entirely. A release now records itself, sends the private Owner
+ * email only, and auto-marks the win as before. Customers see results
+ * in the public Performance Log on the website, nowhere else.
  */
 const fiveNine = require('./five-nine-entry');
 
@@ -92,19 +101,18 @@ function holdReason(replacement) {
     : `Same-pair replacement hold: unpublished publishable ${replacement.pair} D1 draft #${replacement.id} exists.`;
 }
 
-function createTp3RecommendationService({ db, mail, subscriptions }) {
-  const cancelledReason = 'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.';
+function createTp3RecommendationService({ db, mail }) {
+  const cancelledReason = 'Cancelled: the signal was closed manually, so this recommendation is superseded.';
   // Closed-by-TP1 eligibility (owner's rule, 2026-12-21): TP1 is now
   // the Performance Log's win decider, so a signal can already sit at
   // 'won' (auto_result 'tp1') when its TP3 flip arrives. That close is
-  // the system's own, not the owner's hand: the buyers are still owed
-  // the TP3 close recommendation, so the release flow treats a TP1-won
-  // signal exactly like an open one — its emails are created and
-  // attempted the same way, and the release's mark-won step simply
-  // no-ops on it (the atomic mark only lands on an open signal, and
-  // the recorded result stays 'tp1'). Any other close — manual
-  // (auto_result NULL) or the SL auto-loss ('sl') — supersedes the
-  // recommendation exactly as before.
+  // the system's own, not the owner's hand, so the release flow treats
+  // a TP1-won signal exactly like an open one — the release is recorded
+  // and the private Owner email is attempted the same way, and the
+  // release's mark-won step simply no-ops on it (the atomic mark only
+  // lands on an open signal, and the recorded result stays 'tp1'). Any
+  // other close — manual (auto_result NULL) or the SL auto-loss
+  // ('sl') — supersedes the recommendation exactly as before.
   const tp1Won = (signal) => !!signal && signal.status === 'won' && signal.auto_result === 'tp1';
   const releasable = (signal) => !!signal && (signal.status === 'open' || tp1Won(signal));
   function storedFloorValid(recommendation, signal) {
@@ -121,31 +129,6 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     const ready = db.setTp3RecommendationStatus(recommendation.id, 'ready', null, null, now, reason);
     return sendReady(ready, now);
   }
-  async function attemptEmail(row, now) {
-    if (!row || row.status === 'sent') return row;
-    const recommendation = db.getTp3Recommendation(row.recommendation_id);
-    const signal = db.getSignal(row.signal_id);
-    const order = db.getOrder(row.order_id);
-    if (!recommendation || recommendation.status !== 'ready' || !signal ||
-        !order || order.status !== 'paid') return row;
-    // A hand-closed signal supersedes this email (the buyer got the
-    // closing email instead). A signal the system itself auto-marked
-    // 'won' does NOT: auto_result 'tp3' (its TP3 emails were attempted
-    // in the same processing that flipped the status) and, since
-    // 2026-12-21, auto_result 'tp1' (TP1 decided the log result before
-    // the flip arrived; the TP3 emails are still owed). A pending or
-    // failed row stays resendable exactly as before the auto-mark.
-    if (signal.status !== 'open' && signal.auto_result !== 'tp3' && signal.auto_result !== 'tp1') return row;
-    const result = await mail.sendTp3RecommendationEmail({
-      buyerName: order.buyer_name, buyerEmail: order.buyer_email, signal,
-    });
-    if (result.sent) return db.setTp3RecommendationEmailResult(row.id, 'sent', null, now);
-    if (result.reason === 'not_configured') {
-      return db.setTp3RecommendationEmailResult(row.id, 'pending', 'email not configured', now);
-    }
-    return db.setTp3RecommendationEmailResult(row.id, 'failed', result.error || 'send failed', now);
-  }
-
   // The private Owner email, one recorded row per configured recipient.
   // Ready recommendations only: queued/held have not released and
   // cancelled never will. Each recipient is attempted on their own row,
@@ -155,9 +138,11 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
   // row is retried only from an Owner resend control — Sender retries and
   // the queue return the stored ready row, so an absent SMTP setup can
   // never spam attempts. No configured recipient means no rows, shown in
-  // Owner as pending / not configured. Buyer addresses never leave the
-  // buyer rows: the Owner mail gets counts only. A mail stub without the
-  // Owner functions is treated as not configured, never as sent.
+  // Owner as pending / not configured. No buyer address or buyer-email
+  // count ever reaches the Owner mail: since 2026-12-21 a release sends
+  // no customer email, so there is nothing to count. A mail stub
+  // without the Owner functions is treated as not configured, never
+  // as sent.
   const ownerEmailInFlight = new Set();
   async function attemptOwnerEmailRow(row, now) {
     if (!row || row.status === 'sent' || ownerEmailInFlight.has(row.id)) return row;
@@ -166,16 +151,9 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     if (!recommendation || recommendation.status !== 'ready' || !signal) return row;
     ownerEmailInFlight.add(row.id);
     try {
-      const rows = db.listTp3RecommendationEmails(recommendation.id);
-      const buyerCounts = {
-        total: rows.length,
-        sent: rows.filter((r) => r.status === 'sent').length,
-        pending: rows.filter((r) => r.status === 'pending').length,
-        failed: rows.filter((r) => r.status === 'failed').length,
-      };
       const result = typeof mail.sendTp3RecommendationOwnerEmail === 'function'
         ? await mail.sendTp3RecommendationOwnerEmail({
-            to: row.recipient, signal, recommendation, buyerCounts })
+            to: row.recipient, signal, recommendation })
         : { sent: false, reason: 'not_configured', error: 'email not configured' };
       if (result.sent) return db.setTp3RecommendationOwnerEmailResult(row.id, 'sent', null, now);
       if (result.reason === 'not_configured') {
@@ -210,37 +188,23 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
   async function sendReady(recommendation, now) {
     const signal = db.getSignal(recommendation.signal_id);
     if (!releasable(signal)) {
-      return db.setTp3RecommendationStatus(recommendation.id, 'cancelled',
-        'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
+      return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
     }
-    const rows = db.syncTp3RecommendationEmails(recommendation, now);
-    for (const row of rows) if (row.status !== 'sent') await attemptEmail(row, now);
-    // Subscribers who were active when this signal was published are
-    // recipients too (owner order 2026-12-20), through their own
-    // recorded rows in src/subscriptions.js. Optional dependency: a
-    // service built without it (older tests) behaves exactly as before.
-    // A subscriber-send failure never blocks the buyer or Owner mail.
-    if (subscriptions && typeof subscriptions.sendTp3ForRecommendation === 'function') {
-      try {
-        await subscriptions.sendTp3ForRecommendation(recommendation, now);
-      } catch (e) {
-        console.error('TP3 subscriber recommendation emails failed:', e.message);
-      }
-    }
-    // Owner last, so its buyer-email counts are the send-time counts —
-    // and still sent when there are no paid buyers at all.
+    // No customer email is created or sent on release (owner order,
+    // 2026-12-21): no buyer rows, no subscriber rows — the release is
+    // recorded, the private Owner email below is the only email, and
+    // customers see the result in the public Performance Log.
     await attemptOwnerEmails(recommendation.id, now);
     // Auto-record the win (owner's rule, 2026-12-19): TP3 is the flip —
-    // when TP3 hits, the signal is a win. The buyer and Owner TP3 emails
-    // above are created and attempted FIRST, while the signal is still
-    // open, and only then is the status flipped, so the flip can never
-    // suppress them. From here the signal sits in Past results like a
-    // hand-marked one; a later stop-loss touch changes nothing because
-    // price evaluation only ever looks at open signals. The owner's
-    // manual Mark won / Mark lost / Close controls are untouched.
-    // Since 2026-12-21 a fresh TP1 hit usually decided the result
-    // first: for a TP1-won signal the status check below skips this
-    // mark entirely and the recorded 'tp1' result stands.
+    // when TP3 hits, the signal is a win. The Owner email above is
+    // attempted FIRST, while the signal is still open, and only then
+    // is the status flipped. From here the signal sits in Past results
+    // like a hand-marked one; a later stop-loss touch changes nothing
+    // because price evaluation only ever looks at open signals. The
+    // owner's manual Mark won / Mark lost / Close controls are
+    // untouched. Since 2026-12-21 a fresh TP1 hit usually decided the
+    // result first: for a TP1-won signal the status check below skips
+    // this mark entirely and the recorded 'tp1' result stands.
     const fresh = db.getSignal(recommendation.signal_id);
     if (fresh && fresh.status === 'open') db.autoMarkSignalResult(fresh.id, 'won', 'tp3');
     return db.getTp3Recommendation(recommendation.id);
@@ -317,15 +281,10 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     if (!recommendation || recommendation.status === 'cancelled') return recommendation;
     const signal = db.getSignal(recommendation.signal_id);
     if (!releasable(signal)) {
-      return db.setTp3RecommendationStatus(id, 'cancelled',
-        'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
+      return db.setTp3RecommendationStatus(id, 'cancelled', cancelledReason, null, now);
     }
     if (recommendation.status !== 'held' && recommendation.status !== 'queued') return recommendation;
     return releaseReady(recommendation, now, 'manual_emergency');
-  }
-
-  async function resendEmail(id, now = new Date()) {
-    return attemptEmail(db.getTp3RecommendationEmail(id), now);
   }
 
   async function resendOwnerEmail(id, now = new Date()) {
@@ -339,32 +298,28 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
   function cancelForManualClose(signalId, now = new Date()) {
     const row = db.getTp3RecommendationForSignal(signalId);
     if (!row || row.status === 'cancelled') return row;
-    // A ready recommendation may already have sent; that history stays.
+    // A ready recommendation has already released; that history stays.
     // Only an unsent queued/held control row is superseded.
     if (row.status === 'queued' || row.status === 'held') {
-      return db.setTp3RecommendationStatus(row.id, 'cancelled',
-        'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
+      return db.setTp3RecommendationStatus(row.id, 'cancelled', cancelledReason, null, now);
     }
     return row;
   }
 
-  // MT4 acknowledgement: buyer-email status only. The private Owner
-  // email never turns a no-buyers, pending or failed buyer result into
-  // a sent claim.
+  // MT4 acknowledgement: the recommendation's own state only. Since
+  // 2026-12-21 a release sends no customer email, so there is no
+  // buyer-email status left to report — a released recommendation
+  // acknowledges as released, whatever the private Owner email did.
   function acknowledgement(recommendation, floorEvent = false) {
     const prefix = floorEvent ? 'tp2_floor' : 'tp3';
     if (!recommendation) return `${prefix}_received`;
     if (recommendation.status === 'queued') return `${prefix}_queued`;
     if (recommendation.status === 'held') return `${prefix}_held`;
     if (recommendation.status === 'cancelled') return `${prefix}_cancelled`;
-    const rows = db.listTp3RecommendationEmails(recommendation.id);
-    if (!rows.length) return `${prefix}_no_buyers`;
-    if (rows.some((r) => r.status === 'failed')) return `${prefix}_email_failed`;
-    if (rows.some((r) => r.status === 'pending')) return `${prefix}_email_pending`;
-    return `${prefix}_email_sent`;
+    return `${prefix}_released`;
   }
 
-  return { handleSignal, processDue, release, resendEmail, resendOwnerEmail, resendOwnerEmails, cancelForManualClose, acknowledgement };
+  return { handleSignal, processDue, release, resendOwnerEmail, resendOwnerEmails, cancelForManualClose, acknowledgement };
 }
 
 module.exports = { createTp3RecommendationService, postingWindowRecheck, nextCycleRelease, newYorkParts, newYorkTimeToUtc };

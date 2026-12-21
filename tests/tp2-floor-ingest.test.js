@@ -27,7 +27,7 @@ test('existing DB migration preserves recommendation and adds floor columns',()=
   assert.equal(row.tp2_floor_reached,0);
 });
 
-test('ingest: TP3 holds, bogus/partial floor generic 400, valid floor releases once pending',async()=>{
+test('ingest: TP3 holds, bogus/partial floor generic 400, valid floor releases with no customer email',async()=>{
   const ts='2026-12-01T22:00:00.000Z';
   const sig=db.db.prepare(`INSERT INTO signals (pair,direction,entry,take_profit,stop_loss,status,created_at,updated_at,tp1,tp2,tp3_status,timeframe,source)
     VALUES ('EUR/USD','BUY',1.1,1.108,1.095,'open',?,?,1.108,1.116,'waiting','D1','five_nine_entry')`).run(ts,ts);
@@ -82,18 +82,17 @@ test('ingest: TP3 holds, bogus/partial floor generic 400, valid floor releases o
     const floor={...record,tp2_floor_reached:true,tp2_floor_price:1.116,tp2_floor_time:'2026.12.17 01:02:03'};
     r=await post(floor);
     assert.equal(r.status,200);
-    assert.deepEqual(r.body,{ok:true,status:'published',site_status:'tp2_floor_email_pending'}); // no SMTP
+    // Since 2026-12-21 the ack reports the release itself — a release
+    // sends no customer email, so there is no email status to report.
+    assert.deepEqual(r.body,{ok:true,status:'published',site_status:'tp2_floor_released'});
     let rec=db.getTp3RecommendationForSignal(signalId);
     assert.equal(rec.status,'ready'); assert.equal(rec.release_reason,'tp2_floor');
     assert.equal(rec.tp2_floor_price,1.116); assert.equal(db.getSignal(signalId).status,'won'); // auto-marked at release
-    assert.equal(db.listTp3RecommendationEmails(rec.id).length,1);
-    assert.equal(db.listTp3RecommendationEmails(rec.id)[0].status,'pending');
-    const attempts=db.listTp3RecommendationEmails(rec.id)[0].attempts;
+    assert.equal(db.listTp3RecommendationEmails(rec.id).length,0); // no buyer email row created
     r=await post(floor); // Sender retry
-    assert.equal(r.body.site_status,'tp2_floor_email_pending');
+    assert.equal(r.body.site_status,'tp2_floor_released');
     rec=db.getTp3RecommendationForSignal(signalId);
-    assert.equal(db.listTp3RecommendationEmails(rec.id).length,1);
-    assert.equal(db.listTp3RecommendationEmails(rec.id)[0].attempts,attempts);
+    assert.equal(db.listTp3RecommendationEmails(rec.id).length,0); // retry creates nothing either
     r=await post({client_id:'discarded-1',pair:'AUDUSD',timeframe:'D1',direction:'BUY',rank:'',
       opening_price:0.65,opening_time:'2026.12.01 00:00:00',stop_loss:0.645,renko_dot:'MAIN',
       renko_dot_time:'2026.12.01 00:00:00',tp1:0.658,tp2:0.666,tp3_status:'flipped',

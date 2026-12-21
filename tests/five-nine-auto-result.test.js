@@ -5,12 +5,11 @@
 // Log's win decider, so a FRESH TP1 hit now marks 'won' and normally
 // decides the result first; the flip's mark still lands on any signal
 // still open at release). First finish line crossed decides. TP2 hits
-// never close it. TP3 emails are attempted in the same processing,
-// before the status flip, and a pending TP3 buyer email stays
-// resendable after either auto-mark — including after a TP1 win,
-// because buyers are still owed the close recommendation. Manual
-// closes are never touched and never get an auto_result. Fake mail
-// only; temp DB.
+// never close it. A TP3 release sends NO customer email (owner order,
+// 2026-12-21) — no buyer email rows are created at all, before or
+// after either auto-mark; only the private Owner email is attempted.
+// Manual closes are never touched and never get an auto_result. Fake
+// mail only; temp DB.
 const fs = require('fs'); const os = require('os'); const path = require('path');
 process.env.DATABASE_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fp-autoresult-')), 'test.db');
 for (const k of Object.keys(process.env)) if (/^(SMTP_|OWNER_EMAIL$)/.test(k)) delete process.env[k];
@@ -46,31 +45,33 @@ function order(s) {
 }
 const evaluate = (pair, price) => prices.evaluateSignals(db, [{ pair, price }]);
 
-test('TP3 flip on an open signal: emails attempted, then auto-marked won', async () => {
+test('TP3 flip on an open signal: NO customer email, Owner email attempted, then auto-marked won', async () => {
   behavior = () => ({ sent: true });
   const s = signal('EUR/USD', { tp3: 'flipped' }); order(s);
   const b0 = buyerSent.length, o0 = ownerSent.length;
   const rec = await svc.handleSignal(s.id, outside);
   assert.equal(rec.status, 'ready');
-  assert.equal(buyerSent.length, b0 + 1); // buyer TP3 email attempted in the same processing
-  assert.equal(ownerSent.length, o0 + 1); // owner TP3 email attempted too
+  assert.equal(buyerSent.length, b0); // no buyer TP3 email is even attempted (2026-12-21)
+  assert.equal(db.listTp3RecommendationEmails(rec.id).length, 0); // and no buyer row is created
+  assert.equal(ownerSent.length, o0 + 1); // the private Owner email is still attempted
   const after = db.getSignal(s.id);
   assert.equal(after.status, 'won');
   assert.equal(after.auto_result, 'tp3');
   assert.ok(after.closed_at);
 });
 
-test('pending TP3 buyer email (SMTP absent at release) stays resendable after the auto-mark', async () => {
+test('release with email not configured: still no buyer rows; Owner row pending; signal auto-marked won', async () => {
   behavior = () => ({ sent: false, reason: 'not_configured', error: 'email not configured' });
   const s = signal('GBP/USD', { tp3: 'flipped' }); order(s);
   const rec = await svc.handleSignal(s.id, outside);
   assert.equal(rec.status, 'ready');
-  assert.equal(db.getSignal(s.id).status, 'won'); // auto-marked even though the email is only pending
-  const row = db.listTp3RecommendationEmails(rec.id)[0];
-  assert.equal(row.status, 'pending');
+  assert.equal(db.getSignal(s.id).status, 'won'); // auto-marked regardless of email state
+  assert.equal(db.listTp3RecommendationEmails(rec.id).length, 0); // nothing pending for a buyer — there is no buyer email
+  const ownerRow = db.listTp3RecommendationOwnerEmails(rec.id)[0];
+  assert.equal(ownerRow.status, 'pending'); // only the Owner email waits on SMTP
   behavior = () => ({ sent: true });
-  const after = await svc.resendEmail(row.id, outside);
-  assert.equal(after.status, 'sent'); // the auto-mark did not suppress the resend
+  const after = await svc.resendOwnerEmail(ownerRow.id, outside);
+  assert.equal(after.status, 'sent'); // the auto-mark did not suppress the Owner resend
 });
 
 test('first TP1 hit on an open signal auto-marks it won (2026-12-21 rule); nothing later moves it', () => {
@@ -128,7 +129,7 @@ test('a TP1 stamp recorded before the TP1-win rule never closes the signal retro
   assert.equal(after.status, 'lost'); assert.equal(after.auto_result, 'sl');
 });
 
-test('TP3 release after a TP1 win: emails still attempted, result stays won/tp1', async () => {
+test('TP3 release after a TP1 win: no customer email, Owner email attempted, result stays won/tp1', async () => {
   behavior = () => ({ sent: true });
   const s = signal('GBP/JPY', {}); order(s);
   evaluate('GBP/JPY', 100.9); // TP1 hit: the log result is decided here now
@@ -139,14 +140,15 @@ test('TP3 release after a TP1 win: emails still attempted, result stays won/tp1'
   const b0 = buyerSent.length, o0 = ownerSent.length;
   const rec = await svc.handleSignal(s.id, outside);
   assert.equal(rec.status, 'ready');
-  assert.equal(buyerSent.length, b0 + 1); // buyer TP3 email still attempted
+  assert.equal(buyerSent.length, b0); // no buyer TP3 email (2026-12-21)
+  assert.equal(db.listTp3RecommendationEmails(rec.id).length, 0);
   assert.equal(ownerSent.length, o0 + 1); // owner TP3 email still attempted
   after = db.getSignal(s.id);
   assert.equal(after.status, 'won');
   assert.equal(after.auto_result, 'tp1'); // the release did not re-mark it
 });
 
-test('TP3 email pending at a post-TP1 release stays resendable', async () => {
+test('post-TP1 release with email not configured creates no buyer email rows', async () => {
   behavior = () => ({ sent: false, reason: 'not_configured', error: 'email not configured' });
   const s = signal('CHF/JPY', {}); order(s);
   evaluate('CHF/JPY', 100.9);
@@ -154,11 +156,10 @@ test('TP3 email pending at a post-TP1 release stays resendable', async () => {
   db.db.prepare("UPDATE signals SET tp3_status = 'flipped' WHERE id = ?").run(s.id);
   const rec = await svc.handleSignal(s.id, outside);
   assert.equal(rec.status, 'ready');
-  const row = db.listTp3RecommendationEmails(rec.id)[0];
-  assert.equal(row.status, 'pending');
+  assert.equal(db.listTp3RecommendationEmails(rec.id).length, 0); // no buyer email exists to be pending
+  const after = db.getSignal(s.id);
+  assert.equal(after.status, 'won'); assert.equal(after.auto_result, 'tp1');
   behavior = () => ({ sent: true });
-  const after = await svc.resendEmail(row.id, outside);
-  assert.equal(after.status, 'sent'); // the TP1 auto-mark did not suppress the resend
 });
 
 test('SL first: a later TP3 event changes nothing and creates no TP3 emails', async () => {

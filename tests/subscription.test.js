@@ -4,7 +4,8 @@
 // access rule (active, or cancelled with paid time left), delivery of
 // each published signal to active subscribers, the Profit Calculator
 // granted exactly once per email across the subscription and the
-// first-$20-purchase paths, TP3 recipients, and the locked view
+// first-$20-purchase paths, NO TP3 email to subscribers on a release
+// (owner order 2026-12-21), and the locked view
 // leaking nothing to anyone else. Temp DB only; the one server test
 // spawns server.js on a local port with Stripe/SMTP env scrubbed —
 // no real subscription, subscriber, charge or email anywhere.
@@ -27,6 +28,7 @@ const mail = {
   sendUnlockEmail: async (x) => { sent.unlock.push(x); return { sent: true }; },
   sendTp3RecommendationEmail: async (x) => { sent.tp3.push(x); return { sent: true }; },
   sendTp3RecommendationOwnerEmail: async (x) => { sent.tp3Owner.push(x); return { sent: true }; },
+  ownerEmailRecipients: () => ['owner@example.test'],
 };
 const subs = createSubscriptionService({ db, mail });
 const tp3 = createTp3RecommendationService({ db, mail, subscriptions: subs });
@@ -177,7 +179,7 @@ test('delivery on publish reaches active subscribers once; expired subscribers g
   assert.equal(sent.unlock.length, before + fresh.length, 'a publish retry never emails the same signal twice');
 });
 
-test('TP3 recommendation goes to subscribers delivered that signal — and no one else', async () => {
+test('TP3 release emails NO subscriber — delivered or not (2026-12-21); Owner email still goes out', async () => {
   const member = await activate('tp3-member@example.test');
   const ts = '2026-12-01T22:00:00.000Z';
   const r = db.db.prepare(`INSERT INTO signals (pair,direction,entry,take_profit,stop_loss,status,created_at,updated_at,tp1,tp2,tp3_status,tp3_price,tp3_time,timeframe,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -186,16 +188,17 @@ test('TP3 recommendation goes to subscribers delivered that signal — and no on
   await subs.deliverSignalToSubscribers(signal);
   const late = await activate('tp3-late@example.test'); // joined after the publish
   const outside = new Date('2026-12-16T15:00:00Z'); // Wed 10 AM ET, outside the posting window
-  const beforeTp3 = sent.tp3.length;
+  const beforeTp3 = sent.tp3.length, beforeOwner = sent.tp3Owner.length;
   const rec = await tp3.handleSignal(signal.id, outside);
   assert.equal(rec.status, 'ready');
-  const to = sent.tp3.slice(beforeTp3).map((x) => x.buyerEmail);
-  assert.ok(to.includes('tp3-member@example.test'), 'delivered subscriber receives the TP3 email');
-  assert.ok(!to.includes('tp3-late@example.test'), 'subscriber who joined after the publish receives nothing');
+  assert.equal(sent.tp3.length, beforeTp3, 'no TP3 email to any subscriber (or buyer) on release');
+  assert.equal(db.listTp3RecommendationSubscriberEmails(rec.id).length, 0, 'no subscriber TP3 email rows are even created');
+  assert.equal(db.listTp3RecommendationEmails(rec.id).length, 0, 'no buyer TP3 email rows either');
+  assert.equal(sent.tp3Owner.length, beforeOwner + 1, 'the private Owner email still goes out');
   assert.ok(member.access_token.length >= 32 && late.access_token.length >= 32);
 });
 
-test('TP3 recommendation still reaches a delivered subscriber after a TP1 win closed the signal', async () => {
+test('TP3 release after a TP1 win still emails no subscriber; result stays won/tp1', async () => {
   await activate('tp3-tp1-member@example.test');
   const ts = '2026-12-01T22:00:00.000Z';
   const r = db.db.prepare(`INSERT INTO signals (pair,direction,entry,take_profit,stop_loss,status,created_at,updated_at,tp1,tp2,tp3_status,tp3_price,tp3_time,timeframe,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -206,14 +209,16 @@ test('TP3 recommendation still reaches a delivered subscriber after a TP1 win cl
   prices.evaluateSignals(db, [{ pair: 'NZD/JPY', price: 160.9 }]);
   const closed = db.getSignal(signal.id);
   assert.equal(closed.status, 'won'); assert.equal(closed.auto_result, 'tp1');
-  // The TP3 flip is still processed: the delivered subscriber is owed
-  // the close recommendation even though the signal already finished.
+  // The TP3 flip is still processed (release recorded, Owner email
+  // sent, win mark a no-op) — but the delivered subscriber hears
+  // nothing about it (2026-12-21).
   const outside = new Date('2026-12-16T15:00:00Z'); // Wed 10 AM ET, outside the posting window
-  const beforeTp3 = sent.tp3.length;
+  const beforeTp3 = sent.tp3.length, beforeOwner = sent.tp3Owner.length;
   const rec = await tp3.handleSignal(signal.id, outside);
   assert.equal(rec.status, 'ready');
-  const to = sent.tp3.slice(beforeTp3).map((x) => x.buyerEmail);
-  assert.ok(to.includes('tp3-tp1-member@example.test'), 'delivered subscriber still receives the TP3 email');
+  assert.equal(sent.tp3.length, beforeTp3, 'delivered subscriber receives no TP3 email');
+  assert.equal(db.listTp3RecommendationSubscriberEmails(rec.id).length, 0);
+  assert.equal(sent.tp3Owner.length, beforeOwner + 1, 'the private Owner email still goes out');
   const after = db.getSignal(signal.id);
   assert.equal(after.status, 'won'); assert.equal(after.auto_result, 'tp1'); // not re-marked by the release
 });

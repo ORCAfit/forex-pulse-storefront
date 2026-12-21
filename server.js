@@ -27,7 +27,7 @@ const fiveNine = require('./src/five-nine-entry');
 const { createSubscriptionService, subscriptionPeriodEndIso } = require('./src/subscriptions');
 const subscriptions = createSubscriptionService({ db, mail });
 const { createTp3RecommendationService } = require('./src/tp3-recommendation');
-const tp3Recommendations = createTp3RecommendationService({ db, mail, subscriptions });
+const tp3Recommendations = createTp3RecommendationService({ db, mail });
 const { createLevelHitEmailService } = require('./src/level-hit-email');
 const levelHitEmails = createLevelHitEmailService({ db, mail });
 const { createDbBackupService } = require('./src/db-backup');
@@ -1014,9 +1014,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     storeHealth,
     smtpConfigured: mail.smtpConfigured(),
     fiveNineDrafts: db.listFiveNineDrafts(),
-    closingEmails: db.listClosingEmails(),
     tp3Recommendations: db.listTp3Recommendations(),
-    tp3RecommendationEmails: db.listAllTp3RecommendationEmails(),
     tp3RecommendationOwnerEmails: db.listAllTp3RecommendationOwnerEmails(),
     levelHitEmails: db.listAllLevelHitEmails(),
     appAnnouncements: db.getLatestAppAnnouncements(),
@@ -1058,89 +1056,40 @@ app.post('/owner/announce-app', auth.requireOwner, async (req, res) => {
   res.redirect('/owner?notice=' + encodeURIComponent(`App announcement — Telegram: ${word(r.telegram)} · Discord: ${word(r.discord)}.`));
 });
 
-// --- Manual closing + closing emails ---------------------------------------
-// A three-target Five Nine Entry signal is closed ONLY here, by hand —
-// price never closes it (src/prices.js). Legacy signals can be closed
-// here too, and the closing email works the same for both. Only the
-// FIRST open -> won/lost/closed transition does anything: a repeated
-// click on a finished signal changes nothing and resends nothing. Each
-// paid buyer of exactly this signal gets one recorded closing email
-// (src/db.js signal_closing_emails); SMTP missing leaves it pending and
-// a send error leaves it failed, both visible in the Owner area with a
-// resend control — never claimed as sent.
-async function attemptClosingEmail(row) {
-  if (!row || row.status === 'sent') return row;
-  const signal = db.getSignal(row.signal_id);
-  const order = db.getOrder(row.order_id);
-  if (!signal || !order || order.status !== 'paid') return row;
-  const result = await mail.sendClosingEmail({
-    buyerName: order.buyer_name, buyerEmail: order.buyer_email,
-    signal, result: row.result,
-  });
-  if (result.sent) return db.setClosingEmailResult(row.id, 'sent');
-  if (result.reason === 'not_configured') {
-    return db.setClosingEmailResult(row.id, 'pending', 'email not configured');
-  }
-  return db.setClosingEmailResult(row.id, 'failed', result.error || 'send failed');
-}
-
+// --- Manual closing ----------------------------------------------------------
+// A Five Nine Entry signal the automatic rules have not decided is
+// closed ONLY here, by hand. Legacy signals can be closed here too.
+// Only the FIRST open -> won/lost/closed transition does anything: a
+// repeated click on a finished signal changes nothing. The close also
+// cancels any unsent TP3 recommendation for the signal.
+// No closing email is created or sent to buyers (owner order,
+// 2026-12-21): an email announcing the result would tell the buyer the
+// pair finished — the same leak as a TP3/flip email. Buyers see the
+// result in the public Performance Log on the website.
 function manualClose(status) {
   return async (req, res) => {
     const signal = db.getSignal(Number(req.params.id));
     if (!signal) return res.redirect('/owner?error=' + encodeURIComponent('Signal not found.'));
     if (signal.status !== 'open') {
-      return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} is already ${signal.status} — nothing changed and no email was resent.`));
+      return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} is already ${signal.status} — nothing changed.`));
     }
     db.setSignalStatus(signal.id, status);
     tp3Recommendations.cancelForManualClose(signal.id);
-    const rows = db.createClosingEmails(signal.id, status);
-    let sent = 0;
-    for (const row of rows) {
-      const after = await attemptClosingEmail(row);
-      if (after && after.status === 'sent') sent += 1;
-    }
     const word = status === 'closed' ? 'closed' : `marked ${status}`;
-    const mailNote = rows.length
-      ? ` Closing emails: ${sent} sent, ${rows.length - sent} pending or failed (see Closing emails).`
-      : ' No paid buyers, so no closing email.';
-    return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} ${word}.${mailNote}`));
+    return res.redirect('/owner?notice=' + encodeURIComponent(`${signal.pair} ${word}. No buyer email is sent — the result shows in the Performance Log.`));
   };
 }
 app.post('/owner/signals/:id/close', auth.requireOwner, manualClose('closed'));
 app.post('/owner/signals/:id/won', auth.requireOwner, manualClose('won'));
 app.post('/owner/signals/:id/lost', auth.requireOwner, manualClose('lost'));
 
-// Resend one unsent closing email. A sent row is refused here as well as
-// in attemptClosingEmail, so no buyer can ever get it twice.
-app.post('/owner/closing-emails/:id/resend', auth.requireOwner, async (req, res) => {
-  const row = db.getClosingEmail(Number(req.params.id));
-  if (!row) return res.redirect('/owner?error=' + encodeURIComponent('Closing email not found.'));
-  if (row.status === 'sent') {
-    return res.redirect('/owner?notice=' + encodeURIComponent('That closing email was already sent — it was not sent again.'));
-  }
-  const after = await attemptClosingEmail(row);
-  const msg = after && after.status === 'sent'
-    ? 'Closing email sent.'
-    : `Closing email still ${after ? after.status : 'pending'} — it has NOT sent. Check the email settings, then resend.`;
-  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
-});
-
 
 app.post('/owner/tp3-recommendations/:id/release', auth.requireOwner, async (req, res) => {
   const row = await tp3Recommendations.release(Number(req.params.id));
   if (!row) return res.redirect('/owner?error=' + encodeURIComponent('TP3 close recommendation not found.'));
   const msg = row.status === 'ready'
-    ? 'TP3 close recommendation released. Check its email rows: pending or failed has NOT sent.'
-    : `TP3 close recommendation is ${row.status} — no recommendation email was sent by this action.`;
-  return res.redirect('/owner?notice=' + encodeURIComponent(msg));
-});
-app.post('/owner/tp3-recommendation-emails/:id/resend', auth.requireOwner, async (req, res) => {
-  const before = db.getTp3RecommendationEmail(Number(req.params.id));
-  if (!before) return res.redirect('/owner?error=' + encodeURIComponent('TP3 recommendation email not found.'));
-  if (before.status === 'sent') return res.redirect('/owner?notice=' + encodeURIComponent('That TP3 recommendation email was already sent — it was not sent again.'));
-  const after = await tp3Recommendations.resendEmail(before.id);
-  const msg = after && after.status === 'sent' ? 'TP3 recommendation email sent.'
-    : `TP3 recommendation email still ${after ? after.status : 'pending'} — it has NOT sent.`;
+    ? 'TP3 close recommendation released. No customer email is sent on a release — only the private Owner email (check its rows: pending or failed has NOT sent).'
+    : `TP3 close recommendation is ${row.status} — nothing was sent by this action.`;
   return res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 // Private Owner TP3 email resends: one recipient row, or every unsent

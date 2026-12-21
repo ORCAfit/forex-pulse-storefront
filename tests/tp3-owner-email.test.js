@@ -49,31 +49,38 @@ test('OWNER_EMAIL comma list: validate, lowercase, dedupe; SMTP_FROM only if abs
 });
 
 let first;
-test('no replacement, no buyers: both Owner recipients once, ack stays buyer-only, retry dedupes',async()=>{
+test('no replacement, no buyers: both Owner recipients once, ack reports the release, retry dedupes',async()=>{
   const s=signal('OWA/AAA'); first=await svc.handleSignal(s.id,outside);
   assert.equal(first.status,'ready'); assert.equal(first.release_reason,'no_replacement'); bothSent(first);
-  assert.equal(svc.acknowledgement(first),'tp3_no_buyers'); // owner sent != buyer sent
+  assert.equal(svc.acknowledgement(first),'tp3_released');
   // TP3 release auto-marks the signal won (2026-12-19 rule).
   assert.equal(db.getSignal(s.id).status,'won');
   assert.equal(db.getSignal(s.id).auto_result,'tp3');
-  assert.deepEqual(ownerSent.at(-1).buyerCounts,{total:0,sent:0,pending:0,failed:0});
+  // No buyer counts ride along anymore (2026-12-21): a release sends
+  // no customer email, so there is nothing to count.
+  assert.equal(ownerSent.at(-1).buyerCounts,undefined);
+  assert.equal(buyerSent.length,0);
   const n=ownerSent.length;
   await svc.handleSignal(s.id,outside); await svc.processDue(new Date('2026-12-20T15:00:00Z'));
   await svc.resendOwnerEmails(first.id,outside);
   assert.equal(ownerSent.length,n); bothSent(first);
 });
 
-test('one recipient failing blocks/resends neither buyer nor other recipient',async()=>{
+test('one recipient failing blocks/resends neither the release nor the other recipient; buyers get nothing',async()=>{
   const s=signal('OWB/BBB'); const o1=order(s); order(s); order(s,false);
   ownerBehavior=(to)=>to===B?{sent:false,reason:'send_failed',error:'mock'}:{sent:true};
   const before=buyerSent.length;
   const r=await svc.handleSignal(s.id,outside);
-  assert.equal(buyerSent.length,before+2); // exact paid buyers
-  assert.equal(svc.acknowledgement(r),'tp3_email_sent');
+  // Paid buyers exist, yet the release emails none of them (2026-12-21)
+  // and creates no buyer email rows; no buyer address reaches the
+  // Owner mail either.
+  assert.equal(buyerSent.length,before);
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
+  assert.equal(svc.acknowledgement(r),'tp3_released');
   let rows=ownerRows(r);
   assert.deepEqual(rows.map(x=>[x.recipient,x.status,x.attempts]),[[A,'sent',1],[B,'failed',1]]);
-  assert.deepEqual(ownerSent.at(-1).buyerCounts,{total:2,sent:2,pending:0,failed:0});
-  assert.doesNotMatch(JSON.stringify(ownerSent.at(-1).buyerCounts),new RegExp(o1.buyer_email));
+  assert.equal(ownerSent.at(-1).buyerCounts,undefined);
+  assert.doesNotMatch(JSON.stringify(ownerSent.at(-1)),new RegExp(o1.buyer_email));
   ownerBehavior=()=>({sent:true});
   await svc.resendOwnerEmails(r.id,outside); // unsent only
   rows=ownerRows(r);
@@ -141,25 +148,25 @@ test('SMTP absent pending without attempt spam; no recipient pending; real mail 
 
   // Real sender, no SMTP in env: clean not_configured, nothing contacted.
   assert.deepEqual(await mailReal.sendTp3RecommendationOwnerEmail(
-    {to:A,signal:s,recommendation:r,buyerCounts:{total:0,sent:0,pending:0,failed:0}}),
+    {to:A,signal:s,recommendation:r}),
     {sent:false,reason:'not_configured',error:'email not configured'});
   try{
     Object.assign(process.env,{SMTP_HOST:'smtp.example.test',SMTP_USER:'user',SMTP_PASS:'fake'});
     assert.equal((await mailReal.sendTp3RecommendationOwnerEmail(
-      {to:'invalid',signal:s,recommendation:r,buyerCounts:null})).error,'owner email not configured');
+      {to:'invalid',signal:s,recommendation:r})).error,'owner email not configured');
   } finally { for(const k of ['SMTP_HOST','SMTP_USER','SMTP_PASS']) delete process.env[k]; }
 });
 
-test('buyer wording unchanged; Owner html private counts/reason, no levels or buyer addresses',()=>{
+test('no customer TP3 email exists; Owner html states no customer notification, no counts, no levels or buyer addresses',()=>{
   const s=db.getSignal(first.signal_id);
-  const buyer=mailReal.tp3RecommendationEmailHtml({buyerName:'A',signal:s});
-  assert.match(buyer,/signal completed\. Close recommendation for any remaining position\./);
-  assert.doesNotMatch(buyer,/Owner|TP2|TP3|floor|next D1|101\.6|101\.2|BUY|SELL/i);
+  assert.equal(mailReal.sendTp3RecommendationEmail,undefined);
+  assert.equal(mailReal.tp3RecommendationEmailHtml,undefined);
   const html=mailReal.tp3RecommendationOwnerEmailHtml({signal:s,
-    recommendation:{...first,release_reason:'tp2_floor'},
-    buyerCounts:{total:2,sent:1,pending:1,failed:0}});
+    recommendation:{...first,release_reason:'tp2_floor'}});
   assert.match(html,new RegExp(`${s.pair.replace('/','\\/')} \\(signal #${s.id}\\)`));
-  assert.match(html,/TP2 floor/); assert.match(html,/2 paid buyer emails: 1 sent, 1 pending, 0 failed/);
+  assert.match(html,/TP2 floor/);
+  assert.match(html,/The release has been recorded\. No customer notification is sent/);
+  assert.doesNotMatch(html,/paid buyer emails?:/);
   assert.match(html,/did not close the signal/); assert.match(html,/not posted to the public Telegram or Discord/);
   assert.doesNotMatch(html,/101\.6|101\.2|100\.8|99\.5|@example\.test|BUY|SELL/);
 });

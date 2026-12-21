@@ -22,19 +22,26 @@ function draft(pair='AUDJPY', status='draft', tf='D1') { seq++; const ts='2026-1
  .run('c'+seq,pair,tf,'SELL','',100,'2026.12.16 17:00:00',100.5,'MAIN','2026.12.16 00:00:00',99.2,98.4,'waiting',status,ts,ts); }
 const outside = new Date('2026-12-16T15:00:00Z'); // Wed 10 AM ET
 
-test('no replacement sends exact paid buyers once and retry dedupes', async () => {
+test('no replacement releases: ZERO customer emails created or sent, retry dedupes (2026-12-21)', async () => {
   const s=signal('EUR/USD'); order(s); order(s); order(s,false); const other=signal('GBP/USD'); order(other);
-  const r=await svc.handleSignal(s.id,outside); assert.equal(r.status,'ready'); assert.equal(sent.length,2);
-  await svc.handleSignal(s.id,outside); assert.equal(sent.length,2); assert.equal(svc.acknowledgement(r),'tp3_email_sent');
+  const r=await svc.handleSignal(s.id,outside); assert.equal(r.status,'ready');
+  // No buyer email is sent and no buyer email row is even created,
+  // however many paid buyers the signal has.
+  assert.equal(sent.length,0);
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
+  await svc.handleSignal(s.id,outside); assert.equal(sent.length,0);
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
+  assert.equal(svc.acknowledgement(r),'tp3_released');
   // TP3 release auto-marks the signal won (2026-12-19 rule).
   assert.equal(db.getSignal(s.id).status,'won');
   assert.equal(db.getSignal(s.id).auto_result,'tp3');
 });
-test('same-pair draft holds, other pair does not, explicit release sends', async () => {
+test('same-pair draft holds, other pair does not, explicit release sends no customer email', async () => {
   draft('USDJPY'); const s=signal('USD/CHF'); order(s); assert.equal((await svc.handleSignal(s.id,outside)).status,'ready');
   const a=signal('AUD/JPY'); order(a); draft('AUDJPY'); const before=sent.length;
   const r=await svc.handleSignal(a.id,outside); assert.equal(r.status,'held'); assert.match(r.hold_reason,/draft/); assert.equal(sent.length,before);
-  assert.equal((await svc.release(r.id,outside)).status,'ready'); assert.equal(sent.length,before+1);
+  assert.equal((await svc.release(r.id,outside)).status,'ready'); assert.equal(sent.length,before);
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
 });
 test('newer same-pair open signal holds', async () => {
   const s=signal('NZD/USD'); order(s); signal('NZD/USD',{direction:'SELL',tp3:'waiting'});
@@ -49,33 +56,39 @@ test('posting window recheck: no replacement sends, replacement holds; DST', asy
   const a=signal('CHF/JPY'); order(a); const q=await svc.handleSignal(a.id,winter); draft('CHFJPY');
   await svc.processDue(new Date('2026-12-16T23:01:00Z')); assert.equal(db.getTp3Recommendation(q.id).status,'held');
 });
-test('SMTP absent pending, failure and resend', async () => {
-  behavior={sent:false,reason:'not_configured'}; const s=signal('GBP/JPY'); order(s);
-  const r=await svc.handleSignal(s.id,outside); let e=db.listTp3RecommendationEmails(r.id)[0];
-  assert.equal(e.status,'pending'); assert.equal(svc.acknowledgement(r),'tp3_email_pending');
-  behavior={sent:false,reason:'send_failed',error:'mock'}; e=await svc.resendEmail(e.id,outside); assert.equal(e.status,'failed');
-  behavior={sent:true}; e=await svc.resendEmail(e.id,outside); assert.equal(e.status,'sent');
-  const n=sent.length; await svc.resendEmail(e.id,outside); assert.equal(sent.length,n);
+test('no SMTP state creates a buyer row: release never creates or sends customer email', async () => {
+  for (const b of [{sent:false,reason:'not_configured'},{sent:false,reason:'send_failed',error:'mock'},{sent:true}]) {
+    behavior=b; const s=signal('GBP/JPY'); order(s);
+    const r=await svc.handleSignal(s.id,outside); assert.equal(r.status,'ready');
+    assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
+    assert.equal(svc.acknowledgement(r),'tp3_released');
+  }
+  assert.equal(sent.length,0); // the customer sender was never even called
+  behavior={sent:true};
 });
 test('legacy, waiting, closed and discarded draft do not email', async () => {
   const before=sent.length; assert.equal(await svc.handleSignal(signal('USD/JPY',{legacy:true}).id,outside),null);
   assert.equal(await svc.handleSignal(signal('USD/JPY',{tp3:'waiting'}).id,outside),null);
   assert.equal(await svc.handleSignal(signal('USD/JPY',{status:'closed'}).id,outside),null);
   draft('AUDUSD','discarded'); const s=signal('AUD/USD'); order(s); assert.equal((await svc.handleSignal(s.id,outside)).status,'ready');
-  assert.equal(sent.length,before+1);
+  assert.equal(sent.length,before); // the release itself emailed nobody
 });
-test('generic customer wording and locked public leakage', () => {
-  const s=signal('EUR/USD'); const html=mailReal.tp3RecommendationEmailHtml({buyerName:'A',signal:s});
-  assert.doesNotMatch(html,/Five Nine|5-of-9|flip|reversal|Renko|101\.2|BUY|SELL/i);
+test('no customer result/flip email exists in the mail module; locked public leakage', () => {
+  const s=signal('EUR/USD');
+  // Removed 2026-12-21: there is no TP3 customer email and no closing
+  // email left to send, in any wording.
+  assert.equal(mailReal.sendTp3RecommendationEmail,undefined);
+  assert.equal(mailReal.tp3RecommendationEmailHtml,undefined);
+  assert.equal(mailReal.sendClosingEmail,undefined);
+  assert.equal(mailReal.closingEmailHtml,undefined);
   const page=views.publicPage({prices:[],updatedAt:outside,signals:[s],summary:{dateLabel:'x',newToday:[],openToday:[s],resolvedToday:[],buysToday:0,sellsToday:0},winLoss:{won:0,lost:0},newPairsToday:new Set(),unlockedIds:new Set(),priceByPair:{},calendar:{ok:true,events:[]},indicatorAvailability:{}});
   assert.doesNotMatch(page,/101\.2|5-of-9|TP3 close recommendations|Same-pair replacement hold/);
   assert.match(page,/Signal available/);
 });
-test('manual close supersedes held and closing rows still work', async () => {
+test('manual close supersedes a held recommendation', async () => {
   const s=signal('GBP/USD'); order(s); draft('GBPUSD'); const r=await svc.handleSignal(s.id,outside);
   assert.equal(r.status,'held'); db.setSignalStatus(s.id,'won'); svc.cancelForManualClose(s.id,outside);
   assert.equal(db.getTp3Recommendation(r.id).status,'cancelled');
-  assert.equal(db.createClosingEmails(s.id,'won').length,1);
 });
 
 test('held auto-releases next D1 cycle without Owner, restart-safe stored time', async () => {
@@ -119,7 +132,7 @@ test('validateRecord TP2 floor: strict all-or-none, armed sides, gap, bogus fiel
   assert.equal(fiveNine.tp2FloorValidForSignal(published,f),true);
 });
 
-test('BUY and SELL held floors release before next cycle, exact buyers once, retry dedupes', async () => {
+test('BUY and SELL held floors release before next cycle, no customer email, retry dedupes', async () => {
   const buy=heldSignal('FLA/AAA'); order(buy); order(buy,false);
   let r=await svc.handleSignal(buy.id,outside); assert.equal(r.status,'held');
   assert.equal(r.recheck_at,'2026-12-17T22:00:00.000Z');
@@ -127,9 +140,10 @@ test('BUY and SELL held floors release before next cycle, exact buyers once, ret
   r=await svc.handleSignal(buy.id,new Date('2026-12-17T10:00:00Z'),floorAt(101.6));
   assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor');
   assert.equal(r.tp2_floor_reached,1); assert.equal(r.tp2_floor_price,101.6);
-  assert.equal(r.tp2_floor_time,'2026.12.17 01:02:03'); assert.equal(sent.length,before+2);
+  assert.equal(r.tp2_floor_time,'2026.12.17 01:02:03'); assert.equal(sent.length,before);
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
   await svc.handleSignal(buy.id,new Date('2026-12-17T10:01:00Z'),floorAt(99));
-  assert.equal(sent.length,before+2); assert.equal(db.getTp3Recommendation(r.id).tp2_floor_price,101.6);
+  assert.equal(sent.length,before); assert.equal(db.getTp3Recommendation(r.id).tp2_floor_price,101.6);
   assert.equal(db.getSignal(buy.id).status,'won'); // auto-marked at floor release
 
   const sell=heldSignal('FLB/BBB',{direction:'SELL',stop:100.5,tp1:99.2,tp2:98.4,tp3Price:97.6});
@@ -145,9 +159,9 @@ test('gap through floor releases; next cycle first wins and later floor dedupes'
   const next=heldSignal('FLD/DDD'); r=await svc.handleSignal(next.id,outside);
   const before=sent.length;
   await svc.processDue(new Date(r.recheck_at)); r=db.getTp3Recommendation(r.id);
-  assert.equal(r.status,'ready'); assert.equal(r.release_reason,'next_cycle'); assert.equal(sent.length,before+1);
+  assert.equal(r.status,'ready'); assert.equal(r.release_reason,'next_cycle'); assert.equal(sent.length,before);
   await svc.handleSignal(next.id,new Date('2026-12-18T10:00:00Z'),floorAt(100));
-  assert.equal(sent.length,before+1); assert.equal(db.getTp3Recommendation(r.id).release_reason,'next_cycle');
+  assert.equal(sent.length,before); assert.equal(db.getTp3Recommendation(r.id).release_reason,'next_cycle');
 });
 
 test('TP3 at or before TP2: floor invalid, no immediate send, next-cycle fallback only', async () => {
@@ -198,7 +212,7 @@ test('no replacement and other-pair draft keep existing immediate send; DST next
   assert.equal(nextCycleRelease(new Date('2026-07-15T22:30:00Z')).toISOString(),'2026-07-16T21:00:00.000Z');
 });
 
-test('stored floor/hold survive a fresh process; SMTP pending/failed/resend on floor release', async () => {
+test('stored floor/hold survive a fresh process; floor release creates no customer email in any SMTP state', async () => {
   const s=signal('FLL/LLL',{tp3Price:102.4}); order(s);
   let r=await svc.handleSignal(s.id,new Date('2026-12-16T22:30:00Z'));
   r=await svc.handleSignal(s.id,new Date('2026-12-16T22:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
@@ -213,17 +227,17 @@ test('stored floor/hold survive a fresh process; SMTP pending/failed/resend on f
   await createTp3RecommendationService({db,mail}).processDue(new Date('2026-12-16T23:00:00Z'));
   assert.equal(db.getTp3Recommendation(r.id).release_reason,'tp2_floor');
 
+  // With email not configured, a floor release still records and
+  // releases — and creates no buyer row to be pending, failed or resent.
   behavior={sent:false,reason:'not_configured'};
   const h=heldSignal('FLM/MMM'); await svc.handleSignal(h.id,outside);
   r=await svc.handleSignal(h.id,new Date('2026-12-17T10:00:00Z'),floorAt(101.6));
-  let e=db.listTp3RecommendationEmails(r.id)[0]; assert.equal(e.status,'pending');
-  assert.equal(svc.acknowledgement(r),'tp3_email_pending');
-  const attempts=e.attempts;
-  await svc.handleSignal(h.id,new Date('2026-12-17T10:01:00Z'),floorAt(101.6));
-  assert.equal(db.getTp3RecommendationEmail(e.id).attempts,attempts); // retry dedupe
-  behavior={sent:false,reason:'send_failed',error:'mock'}; e=await svc.resendEmail(e.id,outside);
-  assert.equal(e.status,'failed'); assert.equal(svc.acknowledgement(r),'tp3_email_failed');
-  behavior={sent:true}; e=await svc.resendEmail(e.id,outside); assert.equal(e.status,'sent');
+  assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor');
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0);
+  assert.equal(svc.acknowledgement(r),'tp3_released');
+  await svc.handleSignal(h.id,new Date('2026-12-17T10:01:00Z'),floorAt(101.6)); // Sender retry
+  assert.equal(db.listTp3RecommendationEmails(r.id).length,0); // retry dedupe: still nothing
+  behavior={sent:true};
 });
 
 test('manual close supersedes queued/held floor state; closed and cancelled never send', async () => {
@@ -254,8 +268,9 @@ test('Owner private floor states; customer mail and public page leak no strategy
   assert.match(owner,/Same-pair replacement hold/); assert.match(owner,/Auto-release, next cycle at the latest/);
   assert.match(owner,/Emergency release\/send now/);
   const s=db.getSignal(armed.id);
-  const html=mailReal.tp3RecommendationEmailHtml({buyerName:'A',signal:s});
-  assert.doesNotMatch(html,/Five Nine|5-of-9|flip|reversal|Renko|BUY|SELL|TP2|TP3|floor|trigger|102\.4|101\.6|2026\.12/i);
+  // No customer TP3 mail exists anymore (2026-12-21), so there is no
+  // customer wording left to leak strategy.
+  assert.equal(mailReal.sendTp3RecommendationEmail,undefined);
   const pub={...s,pair:'EUR/USD'};
   const page=views.publicPage({prices:[],updatedAt:outside,signals:[pub],summary:{dateLabel:'x',newToday:[],openToday:[pub],resolvedToday:[],buysToday:0,sellsToday:0},winLoss:{won:0,lost:0},newPairsToday:new Set(),unlockedIds:new Set(),priceByPair:{},calendar:{ok:true,events:[]},indicatorAvailability:{}});
   assert.doesNotMatch(page,/TP2 floor|102\.4|101\.6|Same-pair replacement hold|Auto-release, next cycle/);
@@ -265,7 +280,7 @@ test('combined first TP3+floor, legacy floor, and acknowledgement values stay ex
   const s=heldSignal('FLR/RRR');
   const r=await svc.handleSignal(s.id,outside,floorAt(101.6));
   assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor');
-  assert.equal(svc.acknowledgement(r),'tp3_email_sent');
+  assert.equal(svc.acknowledgement(r),'tp3_released');
   assert.equal(await svc.handleSignal(signal('FLS/SSS',{legacy:true}).id,outside,floorAt(1)),null);
   const q=signal('FLT/TTT',{tp3Price:102.4}); order(q);
   const qr=await svc.handleSignal(q.id,new Date('2026-12-16T22:30:00Z'),floorAt(101.5,'2026.12.16 17:30:00'));

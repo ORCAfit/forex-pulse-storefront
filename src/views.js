@@ -842,35 +842,15 @@ function fiveNineDraftsSection(drafts) {
 </section>`;
 }
 
-// --- Closing emails (Owner view only) --------------------------------------
-// One row per paid buyer of a signal the owner closed by hand. A sent row
-// is never resent; a pending row (email not configured) or a failed row
-// stays here with its resend button until it really sends.
-function closingEmailsSection(rows) {
-  const body = (rows || []).map((c) => `<tr>
-    <td>${esc(c.signal_pair)} (signal #${c.signal_id})</td>
-    <td>${esc(c.result)}</td>
-    <td>${esc(c.buyer_name)}<br><span class="fine">${esc(c.buyer_email)}</span></td>
-    <td>${c.status === 'sent' ? 'Sent ✓'
-      : c.status === 'failed' ? `<span class="error">Failed${c.last_error ? `: ${esc(c.last_error)}` : ''}</span>`
-      : `<span class="error">Pending — not sent${c.last_error ? ` (${esc(c.last_error)})` : ''}</span>`}<br><span class="fine">${c.attempts} attempt${c.attempts === 1 ? '' : 's'}</span></td>
-    <td>${fmtTime(c.created_at)}</td>
-    <td>${c.status !== 'sent'
-      ? `<form method="post" action="/owner/closing-emails/${c.id}/resend"><button class="btn btn-small">Resend closing email</button></form>` : ''}</td>
-  </tr>`).join('');
-  return `<section class="card">
-  <h2>Closing emails</h2>
-  <p class="fine">When you mark a signal won, lost or closed, each paid buyer of that exact signal gets one closing email with the result and their levels. Nobody else is emailed, a sent email is never sent twice, and an email that could not send stays pending or failed here — never shown as sent — until you resend it.</p>
-  ${(rows || []).length ? `<table class="tbl"><thead><tr><th>Signal</th><th>Result</th><th>Buyer</th><th>Closing email</th><th>Closed</th><th></th></tr></thead><tbody>${body}</tbody></table>` : '<p class="empty">No closing emails yet.</p>'}
-</section>`;
-}
+// --- Closing emails ---------------------------------------------------------
+// Removed (owner order, 2026-12-21): closing a signal by hand no longer
+// emails its buyers, so there is no closing-email section anymore. The
+// result shows in the public Performance Log; that is the only place a
+// customer learns it.
 
 // --- TP3 close recommendations (Owner view only) --------------------------
-function tp3RecommendationsSection(rows, emails, ownerEmails) {
+function tp3RecommendationsSection(rows, ownerEmails) {
   const body = (rows || []).map((r) => {
-    const mine = (emails || []).filter((e) => e.recommendation_id === r.id);
-    const counts = ['sent','pending','failed'].map((x) => `${mine.filter((e) => e.status === x).length} ${x}`).join(' · ');
-    const emailRows = mine.map((e) => `<div class="fine">${esc(e.buyer_name)} (${esc(e.buyer_email)}): <b>${esc(e.status)}</b>${e.last_error ? ` — ${esc(e.last_error)}` : ''} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} ${r.status === 'ready' && e.status !== 'sent' ? `<form method="post" action="/owner/tp3-recommendation-emails/${e.id}/resend" style="display:inline"><button class="btn btn-small">Resend</button></form>` : ''}</div>`).join('');
     const floorState = r.tp2_floor_reached
       ? `reached at ${esc(r.tp2_floor_price)} (${esc(r.tp2_floor_time)} broker time)`
       : fiveNine.tp2FloorArmed(r.signal_direction, r.signal_tp2, r.signal_tp3_price)
@@ -890,15 +870,14 @@ function tp3RecommendationsSection(rows, emails, ownerEmails) {
       ${r.recheck_at ? `<p class="fine">${r.status === 'held' ? 'Auto-release, next cycle at the latest (earlier on a valid TP2 floor if armed)' : 'Recheck'}: ${fmtTime(r.recheck_at)} (New York)</p>` : ''}
       <p class="fine"><b>Owner only — TP2 floor:</b> ${floorState}</p>
       ${releaseWords ? `<p class="fine"><b>Owner only — released by:</b> ${esc(releaseWords)}</p>` : ''}
-      <p class="fine">Buyer emails: ${mine.length ? counts : 'no paid buyers recorded yet'}</p>
-      ${emailRows}
+      <p class="fine">Customer notification: none — no buyer or subscriber email is sent on a release (owner order, 2026-12-21). Results show in the public Performance Log.</p>
       ${ownerEmail}
       ${(r.status === 'held' || r.status === 'queued') ? `<form method="post" action="/owner/tp3-recommendations/${r.id}/release"><button class="btn btn-small btn-gold">Emergency release/send now</button></form>` : ''}
     </div>`;
   }).join('');
   return `<section class="card">
   <h2>TP3 close recommendations</h2>
-  <p class="fine">The Sender carries the TP3 event here; this site sends the generic close recommendation only to paid buyers of that exact signal, and on release one private Owner email to each of your configured Owner addresses — even with no paid buyers. A TP3 recommendation is never posted to the public Telegram or Discord. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 5:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. This never closes a signal or marks it won or lost — only you do that. Pending or failed email has NOT sent.</p>
+  <p class="fine">The Sender carries the TP3 event here. On release the site records the release and sends one private Owner email to each of your configured Owner addresses — even with no paid buyers — and NO email to buyers or subscribers: a customer email about a TP3 or flip would tell them the pair finished, and they could ride the reversal without paying for the next signal (owner order, 2026-12-21). Customers see the result in the public Performance Log. A TP3 recommendation is never posted to the public Telegram or Discord. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 5:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. Pending or failed Owner email has NOT sent.</p>
   ${(rows || []).length ? body : '<p class="empty">No TP3 close recommendations yet.</p>'}
 </section>`;
 }
@@ -941,7 +920,7 @@ function subscribersSection(subscribers) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, closingEmails, tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, notice, error }) {
   const hitEmailsByKey = {};
   for (const e of levelHitEmails || []) {
     const k = `${e.signal_id}:${e.level}`;
@@ -1112,9 +1091,7 @@ ${subscribersSection(subscribers)}
   ${orders.length ? `<table class="tbl"><thead><tr><th>Order</th><th>Signal</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Confirmation email</th><th>Placed</th><th></th></tr></thead><tbody>${orders.map(orderRow).join('')}</tbody></table>` : '<p class="empty">No orders yet.</p>'}
 </section>
 
-${tp3RecommendationsSection(tp3Recommendations, tp3RecommendationEmails, tp3RecommendationOwnerEmails)}
-
-${closingEmailsSection(closingEmails)}
+${tp3RecommendationsSection(tp3Recommendations, tp3RecommendationOwnerEmails)}
 
 <section class="card">
   <h2>Indicator orders</h2>

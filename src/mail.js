@@ -312,68 +312,13 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
   });
 }
 
-// Closing email: sent only to a paid buyer of exactly this signal, when
-// the owner closes it by hand (won, lost or closed). It carries the
-// buyer's own unlocked levels — all three targets for a Five Nine Entry
-// signal, the one take profit for a legacy signal — and never goes to
-// anyone who did not pay for this signal. Same SMTP behaviour as the
-// other buyer emails: not configured returns cleanly so the caller can
-// keep the email pending in the Owner area instead of claiming it sent.
-function closingEmailHtml({ buyerName, signal, result }) {
-  const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
-  const word = result === 'won' ? 'Won' : result === 'lost' ? 'Lost' : 'Closed';
-  const closed = signal.closed_at
-    ? new Date(signal.closed_at).toLocaleString('en-US', { timeZone: 'America/New_York' }) : '';
-  return `
-    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
-      <h2 style="color:#b8860b">Forex Pulse — your ${esc(signal.pair)} signal is ${word.toLowerCase()}</h2>
-      <p>Hi ${esc(buyerName)},</p>
-      <p>The signal you purchased has been closed by Forex Pulse. Here is the result:</p>
-      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
-        <tr><td><b>Pair</b></td><td>${esc(signal.pair)}</td></tr>
-        <tr><td><b>Result</b></td><td>${word}</td></tr>
-        <tr><td><b>Direction</b></td><td>${dir}</td></tr>
-        <tr><td><b>Entry price</b></td><td>${esc(signal.entry)}</td></tr>
-        <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
-        ${targetRowsHtml(signal)}
-        <tr><td><b>Closed</b></td><td>${esc(closed)} (New York)</td></tr>
-      </table>
-      <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed, and past results never promise future ones. This is not financial advice.</p>
-      <p>— Forex Pulse</p>
-    </div>`;
-}
-
-async function sendClosingEmail({ buyerName, buyerEmail, signal, result }) {
-  const word = result === 'won' ? 'won' : result === 'lost' ? 'lost' : 'closed';
-  return sendMailWithFallback({
-    to: buyerEmail,
-    subject: `Forex Pulse — your ${signal.pair} signal is ${word}`,
-    html: closingEmailHtml({ buyerName, signal, result }),
-  });
-}
-
-// Generic TP3 close recommendation. Deliberately pair-only apart from
-// the buyer's own name: no direction, levels, trigger price/time,
-// indicator, settings or strategy explanation.
-function tp3RecommendationEmailHtml({ buyerName, signal }) {
-  return `
-    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
-      <h2 style="color:#b8860b">Forex Pulse — signal completed</h2>
-      <p>Hi ${esc(buyerName)},</p>
-      <p><b>${esc(signal.pair)} — signal completed. Close recommendation for any remaining position.</b></p>
-      <p>Please check your own account and manage your position promptly. Forex Pulse does not place or close trades for you.</p>
-      <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed, and past results never promise future ones. This is not financial advice.</p>
-      <p>— Forex Pulse</p>
-    </div>`;
-}
-
-async function sendTp3RecommendationEmail({ buyerName, buyerEmail, signal }) {
-  return sendMailWithFallback({
-    to: buyerEmail,
-    subject: `Forex Pulse — ${signal.pair} signal completed`,
-    html: tp3RecommendationEmailHtml({ buyerName, signal }),
-  });
-}
+// No customer email exists for a signal's result or its TP3 flip
+// (owner order, 2026-12-21): a manual close sends nothing to buyers,
+// and a TP3 release sends nothing to buyers or subscribers — any such
+// email would tell them the pair flipped or finished, and a customer
+// could ride the reversal without paying for the next signal. Results
+// are public in the website's Performance Log; that is where customers
+// see them. The only TP3 email is the private Owner copy below.
 
 // Private Owner copy of a released TP3 close recommendation — Owner
 // email only, never a public Telegram/Discord post. Recipients:
@@ -407,23 +352,21 @@ function ownerEmailRecipients(env = process.env) {
 
 // Owner-only, so the release reason may be named plainly — but still no
 // levels, trigger price/time, buyer addresses or secrets: pair, signal
-// id, status/reason and buyer-email counts are enough.
-function tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }) {
+// id and status/reason are enough. Since 2026-12-21 a release sends no
+// customer notification at all, so there are no buyer-email counts to
+// report — the mail says so plainly instead.
+function tp3RecommendationOwnerEmailHtml({ signal, recommendation }) {
   const reason = {
     tp2_floor: 'TP2 floor',
     next_cycle: 'next D1 posting cycle',
     no_replacement: 'no same-pair replacement',
     manual_emergency: 'emergency manual release',
   }[recommendation.release_reason] || 'released';
-  const counts = buyerCounts || { total: 0, sent: 0, pending: 0, failed: 0 };
-  const buyers = counts.total
-    ? `${counts.total} paid buyer email${counts.total === 1 ? '' : 's'}: ${counts.sent} sent, ${counts.pending} pending, ${counts.failed} failed.`
-    : 'No paid buyers for this signal, so no buyer email was sent.';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse Owner — TP3 close recommendation released</h2>
       <p><b>${esc(signal.pair)} (signal #${esc(signal.id)})</b> — the TP3 close recommendation has been released (${esc(reason)}).</p>
-      <p>${esc(buyers)}</p>
+      <p>The release has been recorded. No customer notification is sent — buyers and subscribers hear nothing about a signal's TP3 or flip; results appear in the Performance Log on the website.</p>
       <p>This recommendation did not close the signal and did not mark it won or lost — only you do that, in the Owner area.</p>
       <p style="color:#666;font-size:13px">Private Owner email only. This was not posted to the public Telegram or Discord.</p>
       <p>— Forex Pulse</p>
@@ -432,13 +375,13 @@ function tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }
 
 // One recipient per call, so each configured Owner address keeps its own
 // recorded result and one failure can never block or resend the other.
-async function sendTp3RecommendationOwnerEmail({ to, signal, recommendation, buyerCounts }) {
+async function sendTp3RecommendationOwnerEmail({ to, signal, recommendation }) {
   if (!smtpRoutes().length) return { sent: false, reason: 'not_configured', error: 'email not configured' };
   if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
   return sendMailWithFallback({
     to,
     subject: `Forex Pulse Owner — ${signal.pair} TP3 close recommendation released`,
-    html: tp3RecommendationOwnerEmailHtml({ signal, recommendation, buyerCounts }),
+    html: tp3RecommendationOwnerEmailHtml({ signal, recommendation }),
   });
 }
 
@@ -491,8 +434,8 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   });
 }
 
-module.exports = { sendTp3RecommendationEmail, tp3RecommendationEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
-  sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, sendClosingEmail, indicatorEmailHtml, signalEmailHtml, closingEmailHtml,
+module.exports = { sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+  sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml,
   // Email counts as configured when EITHER route is set: with only the
   // fallback configured, sends still go out (via the fallback). The
   // fallback predicate exists separately so Store health can show the

@@ -184,43 +184,19 @@ function createSubscriptionService({ db, mail }) {
   }
 
   // --- TP3 close recommendation, subscriber side -------------------------
-  // Recipients: exactly the subscribers delivered this signal when it
-  // was published (db.syncTp3RecommendationSubscriberEmails). Mirrors
-  // the paid-order attempt rules in src/tp3-recommendation.js: ready
-  // recommendations only, a hand-closed signal supersedes the email,
-  // a system-auto-won signal ('tp3', or 'tp1' since 2026-12-21) does
-  // not, and a sent row is never resent.
-  async function attemptTp3SubscriberEmail(row, now) {
-    if (!row || row.status === 'sent') return row;
-    const recommendation = db.getTp3Recommendation(row.recommendation_id);
-    const signal = db.getSignal(row.signal_id);
-    if (!recommendation || recommendation.status !== 'ready' || !signal) return row;
-    if (signal.status !== 'open' && signal.auto_result !== 'tp3' && signal.auto_result !== 'tp1') return row;
-    const result = await mail.sendTp3RecommendationEmail({
-      buyerName: 'there', buyerEmail: row.subscriber_email, signal,
-    });
-    if (result.sent) return db.setTp3RecommendationSubscriberEmailResult(row.id, 'sent', null, now);
-    if (result.reason === 'not_configured') {
-      return db.setTp3RecommendationSubscriberEmailResult(row.id, 'pending', 'email not configured', now);
-    }
-    return db.setTp3RecommendationSubscriberEmailResult(row.id, 'failed', result.error || 'send failed', now);
-  }
-
-  async function sendTp3ForRecommendation(recommendation, now) {
-    if (!recommendation) return [];
-    const rows = db.syncTp3RecommendationSubscriberEmails(recommendation, now);
-    for (const row of rows) {
-      if (row.status !== 'sent') await attemptTp3SubscriberEmail(row, now);
-    }
-    return db.listTp3RecommendationSubscriberEmails(recommendation.id);
-  }
+  // None (owner order, 2026-12-21): a TP3 release no longer emails
+  // subscribers — or buyers — anything. Telling a subscriber the pair
+  // flipped or finished would hand them the reversal without paying
+  // for the next signal. Subscribers see results in the public
+  // Performance Log on the website, like everyone else. The release
+  // itself (record, Owner email, win mark) lives in
+  // src/tp3-recommendation.js and never calls into this module.
 
   return {
     subscriberLink, manageLink, calculatorLink,
     sendWelcome, activateFromCheckout,
     handleSubscriptionUpdated, handleSubscriptionDeleted, handleInvoicePaymentFailed,
     deliverSignalToSubscribers,
-    sendTp3ForRecommendation, attemptTp3SubscriberEmail,
   };
 }
 
