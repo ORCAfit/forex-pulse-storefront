@@ -2,7 +2,8 @@
 // Private Owner price-hit emails: fake example addresses and temp DBs
 // only, mocked mail, no real services. One email per level per signal
 // per configured Owner recipient, sent on the level's FIRST hit only.
-// A hit email never goes to a buyer and never closes the signal.
+// A hit email never goes to a buyer; the email itself never closes
+// the signal (the price rules in evaluateSignals do the marking).
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-hit-owner-'));
 process.env.DATABASE_PATH = path.join(dir, 'test.db');
@@ -100,7 +101,10 @@ test('end to end: evaluateSignals first hit drives exactly one Owner email per l
   assert.deepEqual(prices.evaluateSignals(db, [{ pair: 'EUR/USD', price: 100.9 }]), []);
   assert.equal(sent.length, before + 2);
   const after = db.getSignal(s.id);
-  assert.equal(after.status, 'open');
+  // The fresh TP1 hit auto-marked the signal won (2026-12-21 rule);
+  // the hit email flow above is unchanged by that.
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, 'tp1');
   assert.equal(db.db.prepare('SELECT COUNT(*) n FROM signal_closing_emails').get().n, 0);
 });
 

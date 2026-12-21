@@ -1,11 +1,13 @@
 'use strict';
 // Owner-only price-hit tracking for published Five Nine Entry signals:
 // the first touch of TP1, TP2 and the stop loss is recorded from the
-// live prices. TP1/TP2 hits are record-only; the FIRST stop-loss hit
-// auto-marks the signal 'lost' (owner's rule, 2026-12-19 — the mirror
-// of the TP3 flip auto-marking 'won'). No buyer closing email is
-// created by a hit, and nothing about the tracking is rendered outside
-// the Owner view. Each test uses its own pair so the shared test
+// live prices. TP2 hits are record-only; a FRESH TP1 hit auto-marks
+// the signal 'won' and the FIRST stop-loss hit auto-marks it 'lost'
+// (owner's rules, 2026-12-21 and 2026-12-19 — first finish line
+// crossed decides; a TP1 stamp from before the TP1-win rule never
+// closes a signal retroactively). No buyer closing email is created
+// by a hit, and nothing about the tracking is rendered outside the
+// Owner view. Each test uses its own pair so the shared test
 // database cannot cross-talk between tests.
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-hit-tracking-'));
@@ -36,7 +38,7 @@ const evaluate = (pair, price) => prices.evaluateSignals(db, [{ pair, price }]);
 const closingEmailCount = () => db.db.prepare('SELECT COUNT(*) n FROM signal_closing_emails').get().n;
 const tp3RecCount = () => db.db.prepare('SELECT COUNT(*) n FROM signal_tp3_recommendations').get().n;
 
-test('BUY: TP1 hit only — recorded, signal stays open, nothing else happens', () => {
+test('BUY: TP1 hit — recorded and auto-marks the signal won; nothing else happens', () => {
   const s = publish({}, 'EUR/USD');
   const hits = evaluate('EUR/USD', 1.11); // past TP1 1.108, short of TP2 1.116
   assert.deepEqual(hits, [{ signalId: s.id, level: 'tp1' }]);
@@ -44,13 +46,15 @@ test('BUY: TP1 hit only — recorded, signal stays open, nothing else happens', 
   assert.ok(after.tp1_hit_at);
   assert.equal(after.tp2_hit_at, null);
   assert.equal(after.sl_hit_at, null);
-  assert.equal(after.status, 'open');
-  assert.equal(after.closed_at, null);
+  // A fresh TP1 hit is the win decider now (2026-12-21 rule).
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, 'tp1');
+  assert.ok(after.closed_at);
   assert.equal(closingEmailCount(), 0);
   assert.equal(tp3RecCount(), 0);
 });
 
-test('BUY: TP2 hit records TP1 and TP2 together; repeat evaluation reports no new hits', () => {
+test('BUY: one move past TP2 records TP1 and TP2 together and closes the signal won at TP1', () => {
   const s = publish({
     pair: 'GBPUSD', opening_price: 1.27, stop_loss: 1.265, tp1: 1.278, tp2: 1.286,
   }, 'GBP/USD');
@@ -59,8 +63,9 @@ test('BUY: TP2 hit records TP1 and TP2 together; repeat evaluation reports no ne
   const after = db.getSignal(s.id);
   assert.ok(after.tp1_hit_at && after.tp2_hit_at);
   assert.equal(after.sl_hit_at, null);
-  assert.equal(after.status, 'open');
-  assert.deepEqual(evaluate('GBP/USD', 1.3), []);
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, 'tp1');
+  assert.deepEqual(evaluate('GBP/USD', 1.3), []); // finished signals are not tracked
   const again = db.getSignal(s.id);
   assert.equal(again.tp1_hit_at, after.tp1_hit_at);
   assert.equal(again.tp2_hit_at, after.tp2_hit_at);
@@ -81,30 +86,39 @@ test('BUY: stop loss hit recorded on its own', () => {
   assert.ok(after.closed_at);
 });
 
-test('levels are independent: an SL hit is still recorded after a TP1 hit', () => {
+test('a pre-rule TP1 stamp does not close the signal; a later SL hit still marks it lost', () => {
   const s = publish({
     pair: 'AUDUSD', opening_price: 0.65, stop_loss: 0.645, tp1: 0.658, tp2: 0.666,
   }, 'AUD/USD');
-  evaluate('AUD/USD', 0.66);
+  // A TP1 stamp recorded before the 2026-12-21 TP1-win rule shipped:
+  // the rule fires on fresh hits only, so this signal stays open and
+  // its levels keep recording independently.
+  db.db.prepare('UPDATE signals SET tp1_hit_at = ? WHERE id = ?').run('2026-12-20T12:00:00.000Z', s.id);
   const hits = evaluate('AUD/USD', 0.64);
   assert.deepEqual(hits, [{ signalId: s.id, level: 'sl' }]);
   const after = db.getSignal(s.id);
   assert.ok(after.tp1_hit_at && after.sl_hit_at);
-  // The TP1 hit left it open; the later SL hit auto-marked it lost.
   assert.equal(after.status, 'lost');
+  assert.equal(after.auto_result, 'sl');
 });
 
-test('SELL: direction-aware hits for TP1, TP2 and SL', () => {
+test('SELL: direction-aware TP1 hit records and marks won; a finished signal is not tracked further', () => {
   const s = publish({
     pair: 'AUDJPY', direction: 'SELL', opening_price: 103.789, stop_loss: 104.5,
     tp1: 102.989, tp2: 102.189,
   }, 'AUD/JPY');
   assert.deepEqual(evaluate('AUD/JPY', 102.5), [{ signalId: s.id, level: 'tp1' }]);
-  assert.deepEqual(evaluate('AUD/JPY', 102.0), [{ signalId: s.id, level: 'tp2' }]);
-  assert.deepEqual(evaluate('AUD/JPY', 104.6), [{ signalId: s.id, level: 'sl' }]);
   const after = db.getSignal(s.id);
-  assert.ok(after.tp1_hit_at && after.tp2_hit_at && after.sl_hit_at);
-  assert.equal(after.status, 'lost');
+  assert.ok(after.tp1_hit_at);
+  assert.equal(after.status, 'won');
+  assert.equal(after.auto_result, 'tp1');
+  // Closed at TP1: TP2-ward and SL-ward moves record nothing more.
+  assert.deepEqual(evaluate('AUD/JPY', 102.0), []);
+  assert.deepEqual(evaluate('AUD/JPY', 104.6), []);
+  const end = db.getSignal(s.id);
+  assert.equal(end.tp2_hit_at, null);
+  assert.equal(end.sl_hit_at, null);
+  assert.equal(end.status, 'won');
   assert.equal(closingEmailCount(), 0);
 });
 
@@ -162,6 +176,12 @@ test('Owner view shows hit state and ET hit time; public and buyer views show no
   // rendering cannot be confused with the signal's Posted time.
   db.db.prepare('UPDATE signals SET tp1_hit_at = ? WHERE id = ?')
     .run('2026-12-10T15:04:00.000Z', s.id);
+  // The fresh TP1 hit auto-closed this signal under the 2026-12-21
+  // rule; reopen it to mirror a hit recorded before that rule shipped
+  // (a still-open signal carrying an old TP1 stamp). The Owner hit
+  // line renders on open signals, as it always has — finished signals
+  // show it in neither the open table nor the history rows.
+  db.db.prepare("UPDATE signals SET status = 'open', auto_result = NULL, closed_at = NULL WHERE id = ?").run(s.id);
   const signal = db.getSignal(s.id);
   const hitTimeET = views.fmtTime(signal.tp1_hit_at);
 

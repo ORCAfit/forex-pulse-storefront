@@ -188,13 +188,14 @@ function createSubscriptionService({ db, mail }) {
   // was published (db.syncTp3RecommendationSubscriberEmails). Mirrors
   // the paid-order attempt rules in src/tp3-recommendation.js: ready
   // recommendations only, a hand-closed signal supersedes the email,
-  // a TP3-auto-won signal does not, and a sent row is never resent.
+  // a system-auto-won signal ('tp3', or 'tp1' since 2026-12-21) does
+  // not, and a sent row is never resent.
   async function attemptTp3SubscriberEmail(row, now) {
     if (!row || row.status === 'sent') return row;
     const recommendation = db.getTp3Recommendation(row.recommendation_id);
     const signal = db.getSignal(row.signal_id);
     if (!recommendation || recommendation.status !== 'ready' || !signal) return row;
-    if (signal.status !== 'open' && signal.auto_result !== 'tp3') return row;
+    if (signal.status !== 'open' && signal.auto_result !== 'tp3' && signal.auto_result !== 'tp1') return row;
     const result = await mail.sendTp3RecommendationEmail({
       buyerName: 'there', buyerEmail: row.subscriber_email, signal,
     });

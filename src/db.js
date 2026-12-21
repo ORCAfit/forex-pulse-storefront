@@ -427,14 +427,18 @@ function setSignalStatus(id, status) {
   return getSignal(id);
 }
 
-// Automatic won/lost recording (owner's rule, 2026-12-19): the TP3
-// flip marks a Five Nine signal 'won' (source 'tp3', from
-// src/tp3-recommendation.js after its emails are attempted) and the
-// first stop-loss hit marks it 'lost' (source 'sl', from
-// src/prices.js). First finish line crossed decides: the UPDATE only
-// lands while the signal is still open, so an already-finished or
-// hand-closed signal is never touched. Manual closes go through
-// setSignalStatus and leave auto_result NULL.
+// Automatic won/lost recording for Five Nine signals. Sources:
+// 'tp1' — a fresh TP1 price hit marks 'won' (owner's rule, 2026-12-21:
+// TP1 is the Performance Log's win decider, from src/prices.js);
+// 'sl' — the first stop-loss hit marks 'lost' (2026-12-19, from
+// src/prices.js); 'tp3' — the TP3 flip marks 'won' (2026-12-19, from
+// src/tp3-recommendation.js after its emails are attempted; since
+// 2026-12-21 this only lands on a signal still open at release,
+// because TP1 or SL normally decided it first). First finish line
+// crossed decides: the UPDATE only lands while the signal is still
+// open, so an already-finished or hand-closed signal is never
+// touched. Manual closes go through setSignalStatus and leave
+// auto_result NULL.
 function autoMarkSignalResult(id, status, source) {
   const ts = nowIso();
   db.prepare("UPDATE signals SET status = ?, auto_result = ?, updated_at = ?, closed_at = ? WHERE id = ? AND status = 'open'")
@@ -447,9 +451,10 @@ function autoMarkSignalResult(id, status, source) {
 // of an open published Five Nine signal. Each level is independent: the
 // IS NULL guard keeps the first hit, so a later evaluation can never
 // move a stored time, and one level's hit never blocks another's. This
-// is record-only — it never touches status, closed_at or updated_at,
-// never creates closing emails and never interacts with the TP3 /
-// TP2-floor logic. The owner still closes the signal by hand.
+// is record-only — it never touches status, closed_at or updated_at
+// and never creates closing emails. The automatic won/lost marks that
+// ride on fresh hits live in evaluateSignals (src/prices.js), not
+// here, and the TP3 / TP2-floor logic is untouched by this function.
 function recordSignalLevelHits(id, hits) {
   const ts = nowIso();
   if (hits.tp1) {

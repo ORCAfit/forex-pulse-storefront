@@ -94,6 +94,19 @@ function holdReason(replacement) {
 
 function createTp3RecommendationService({ db, mail, subscriptions }) {
   const cancelledReason = 'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.';
+  // Closed-by-TP1 eligibility (owner's rule, 2026-12-21): TP1 is now
+  // the Performance Log's win decider, so a signal can already sit at
+  // 'won' (auto_result 'tp1') when its TP3 flip arrives. That close is
+  // the system's own, not the owner's hand: the buyers are still owed
+  // the TP3 close recommendation, so the release flow treats a TP1-won
+  // signal exactly like an open one — its emails are created and
+  // attempted the same way, and the release's mark-won step simply
+  // no-ops on it (the atomic mark only lands on an open signal, and
+  // the recorded result stays 'tp1'). Any other close — manual
+  // (auto_result NULL) or the SL auto-loss ('sl') — supersedes the
+  // recommendation exactly as before.
+  const tp1Won = (signal) => !!signal && signal.status === 'won' && signal.auto_result === 'tp1';
+  const releasable = (signal) => !!signal && (signal.status === 'open' || tp1Won(signal));
   function storedFloorValid(recommendation, signal) {
     return !!recommendation.tp2_floor_reached &&
       fiveNine.tp2FloorPriceValid(signal.direction, signal.tp2, signal.tp3_price,
@@ -102,7 +115,7 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
   }
   async function releaseReady(recommendation, now, reason) {
     const signal = db.getSignal(recommendation.signal_id);
-    if (!signal || signal.status !== 'open') {
+    if (!releasable(signal)) {
       return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
     }
     const ready = db.setTp3RecommendationStatus(recommendation.id, 'ready', null, null, now, reason);
@@ -116,11 +129,13 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     if (!recommendation || recommendation.status !== 'ready' || !signal ||
         !order || order.status !== 'paid') return row;
     // A hand-closed signal supersedes this email (the buyer got the
-    // closing email instead). A signal the TP3 flip itself auto-marked
-    // 'won' (auto_result 'tp3') does NOT: its TP3 emails were attempted
-    // in the same processing that flipped the status, and a pending or
+    // closing email instead). A signal the system itself auto-marked
+    // 'won' does NOT: auto_result 'tp3' (its TP3 emails were attempted
+    // in the same processing that flipped the status) and, since
+    // 2026-12-21, auto_result 'tp1' (TP1 decided the log result before
+    // the flip arrived; the TP3 emails are still owed). A pending or
     // failed row stays resendable exactly as before the auto-mark.
-    if (signal.status !== 'open' && signal.auto_result !== 'tp3') return row;
+    if (signal.status !== 'open' && signal.auto_result !== 'tp3' && signal.auto_result !== 'tp1') return row;
     const result = await mail.sendTp3RecommendationEmail({
       buyerName: order.buyer_name, buyerEmail: order.buyer_email, signal,
     });
@@ -194,7 +209,7 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
 
   async function sendReady(recommendation, now) {
     const signal = db.getSignal(recommendation.signal_id);
-    if (!signal || signal.status !== 'open') {
+    if (!releasable(signal)) {
       return db.setTp3RecommendationStatus(recommendation.id, 'cancelled',
         'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
     }
@@ -223,6 +238,9 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     // hand-marked one; a later stop-loss touch changes nothing because
     // price evaluation only ever looks at open signals. The owner's
     // manual Mark won / Mark lost / Close controls are untouched.
+    // Since 2026-12-21 a fresh TP1 hit usually decided the result
+    // first: for a TP1-won signal the status check below skips this
+    // mark entirely and the recorded 'tp1' result stands.
     const fresh = db.getSignal(recommendation.signal_id);
     if (fresh && fresh.status === 'open') db.autoMarkSignalResult(fresh.id, 'won', 'tp3');
     return db.getTp3Recommendation(recommendation.id);
@@ -230,7 +248,7 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
 
   async function decide(recommendation, now, allowQueue) {
     const signal = db.getSignal(recommendation.signal_id);
-    if (!signal || signal.status !== 'open') {
+    if (!releasable(signal)) {
       return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
     }
     const replacement = db.findSamePairReplacement(signal);
@@ -251,8 +269,9 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     return releaseReady(recommendation, now, 'no_replacement');
   }
 
-  // Called only for a published, open, three-target signal whose TP3 has
-  // just completed, and again for Sender retries / the optional TP2-floor
+  // Called only for a published, three-target signal whose TP3 has
+  // just completed — still open, or already closed by the TP1 auto-win
+  // (2026-12-21) — and again for Sender retries / the optional TP2-floor
   // event. Unique signal/order rows and first-reach floor storage make
   // retries safe. A floor is accepted here only if it is valid against
   // the published signal's direction, TP2 and completed TP3.
@@ -260,7 +279,7 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     const signal = db.getSignal(signalId);
     if (!signal || !fiveNine.isThreeTp(signal) || signal.tp3_status !== 'flipped') return null;
     let recommendation = db.getTp3RecommendationForSignal(signal.id);
-    if (signal.status !== 'open') {
+    if (signal.status !== 'open' && !tp1Won(signal)) {
       if (recommendation && (recommendation.status === 'queued' || recommendation.status === 'held')) {
         return db.setTp3RecommendationStatus(recommendation.id, 'cancelled', cancelledReason, null, now);
       }
@@ -297,7 +316,7 @@ function createTp3RecommendationService({ db, mail, subscriptions }) {
     const recommendation = db.getTp3Recommendation(id);
     if (!recommendation || recommendation.status === 'cancelled') return recommendation;
     const signal = db.getSignal(recommendation.signal_id);
-    if (!signal || signal.status !== 'open') {
+    if (!releasable(signal)) {
       return db.setTp3RecommendationStatus(id, 'cancelled',
         'Cancelled: the signal was closed manually, so the closing email supersedes this recommendation.', null, now);
     }

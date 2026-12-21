@@ -15,6 +15,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-subscription-'));
 process.env.DATABASE_PATH = path.join(dir, 'test.db');
 const test = require('node:test'); const assert = require('node:assert/strict');
 const db = require('../src/db');
+const prices = require('../src/prices');
 const mailReal = require('../src/mail');
 const views = require('../src/views');
 const { createSubscriptionService, subscriptionPeriodEndIso } = require('../src/subscriptions');
@@ -192,6 +193,29 @@ test('TP3 recommendation goes to subscribers delivered that signal — and no on
   assert.ok(to.includes('tp3-member@example.test'), 'delivered subscriber receives the TP3 email');
   assert.ok(!to.includes('tp3-late@example.test'), 'subscriber who joined after the publish receives nothing');
   assert.ok(member.access_token.length >= 32 && late.access_token.length >= 32);
+});
+
+test('TP3 recommendation still reaches a delivered subscriber after a TP1 win closed the signal', async () => {
+  await activate('tp3-tp1-member@example.test');
+  const ts = '2026-12-01T22:00:00.000Z';
+  const r = db.db.prepare(`INSERT INTO signals (pair,direction,entry,take_profit,stop_loss,status,created_at,updated_at,tp1,tp2,tp3_status,tp3_price,tp3_time,timeframe,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run('NZD/JPY', 'BUY', 160, 160.8, 159.5, 'open', ts, ts, 160.8, 161.6, 'flipped', 160.5, '2026.12.16 00:00:00', 'D1', 'five_nine_entry');
+  const signal = db.getSignal(r.lastInsertRowid);
+  await subs.deliverSignalToSubscribers(signal);
+  // A fresh TP1 hit decides the log result now (2026-12-21 rule).
+  prices.evaluateSignals(db, [{ pair: 'NZD/JPY', price: 160.9 }]);
+  const closed = db.getSignal(signal.id);
+  assert.equal(closed.status, 'won'); assert.equal(closed.auto_result, 'tp1');
+  // The TP3 flip is still processed: the delivered subscriber is owed
+  // the close recommendation even though the signal already finished.
+  const outside = new Date('2026-12-16T15:00:00Z'); // Wed 10 AM ET, outside the posting window
+  const beforeTp3 = sent.tp3.length;
+  const rec = await tp3.handleSignal(signal.id, outside);
+  assert.equal(rec.status, 'ready');
+  const to = sent.tp3.slice(beforeTp3).map((x) => x.buyerEmail);
+  assert.ok(to.includes('tp3-tp1-member@example.test'), 'delivered subscriber still receives the TP3 email');
+  const after = db.getSignal(signal.id);
+  assert.equal(after.status, 'won'); assert.equal(after.auto_result, 'tp1'); // not re-marked by the release
 });
 
 test('homepage: subscription card with the exact approved copy, below the Challenge card', () => {

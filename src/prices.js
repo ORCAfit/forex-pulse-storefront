@@ -163,17 +163,19 @@ async function getPrices() {
  * touches TP or SL.
  * Five Nine Entry signals (tp1/tp2 set): price evaluation records the
  * first touch of TP1, TP2 and the stop loss (db.recordSignalLevelHits)
- * so the owner can see in the Owner view when each level was hit. TP1
- * and TP2 hits are record-only and never close the signal. The FIRST
- * stop-loss hit is the one automatic exception (owner's rule,
- * 2026-12-19): it marks the signal 'lost' — the mirror of the TP3 flip
- * marking it 'won' in src/tp3-recommendation.js. First finish line
- * crossed decides: both paths only ever act on an open signal, so a
- * signal already won by TP3 (or closed by hand) is never touched here,
- * and a signal marked lost here can no longer produce TP3 emails (the
- * TP3 service only acts on open signals). No closing emails are created
- * by a hit; the owner's manual Mark won / Mark lost / Close controls
- * are untouched.
+ * so the owner can see in the Owner view when each level was hit. TP2
+ * hits are record-only. Two automatic results ride on the hits
+ * (owner's rules): the FIRST stop-loss hit marks the signal 'lost'
+ * (2026-12-19), and a FRESH TP1 hit marks it 'won' (2026-12-21 — TP1
+ * replaced the TP3 flip as the Performance Log's win decider; the TP3
+ * release in src/tp3-recommendation.js still sends its emails and
+ * still marks 'won' any signal still open when it releases). First
+ * finish line crossed decides: both marks only ever land on an open
+ * signal, so a signal already finished (or closed by hand) is never
+ * touched here. The TP1 mark is fresh-hits-only on purpose: a TP1
+ * stamp recorded before the 2026-12-21 rule shipped never closes a
+ * signal retroactively. No closing emails are created by a hit; the
+ * owner's manual Mark won / Mark lost / Close controls are untouched.
  * Returns the FIRST hits recorded by this call as
  * [{ signalId, level }] (level: 'tp1' | 'tp2' | 'sl') so the caller can
  * notify the owner once per level (src/level-hit-email.js); a level
@@ -190,10 +192,26 @@ function evaluateSignals(db, prices) {
       for (const level of fresh) {
         newHits.push({ signalId: s.id, level });
       }
+      // Auto-record the win (owner's rule, 2026-12-21): TP1 is the
+      // Performance Log's win decider. A FRESH TP1 hit on an open
+      // signal whose stop loss has not been hit marks it 'won'
+      // (auto_result 'tp1'). The post-hit re-read matters: a TP1 stamp
+      // from before this rule shipped is never fresh, so it can never
+      // close a signal retroactively, and an already-recorded SL hit
+      // (fresh in this same evaluation, or stamped earlier) blocks
+      // the win — the loss below decides instead.
+      if (fresh.includes('tp1')) {
+        const afterHits = db.getSignal(s.id);
+        if (afterHits && afterHits.status === 'open' && afterHits.sl_hit_at == null) {
+          db.autoMarkSignalResult(s.id, 'won', 'tp1');
+        }
+      }
       // Auto-record the loss: the first stop-loss hit on an open Five
       // Nine signal marks it 'lost' (see the header comment). The
       // snapshot check also covers a hit recorded before this rule
-      // shipped, so the state settles on the next evaluation.
+      // shipped, so the state settles on the next evaluation. The
+      // atomic mark only lands while the signal is open, so a signal
+      // the TP1 mark just won can never be flipped here.
       if (fresh.includes('sl') || s.sl_hit_at != null) {
         db.autoMarkSignalResult(s.id, 'lost', 'sl');
       }
@@ -219,8 +237,8 @@ function evaluateSignals(db, prices) {
  * below it; SELL is the inverse. Each level is judged on its own, so a
  * stop-loss hit is still recorded after a take-profit hit (and the
  * reverse). Recording only — this function never changes the status;
- * the caller (evaluateSignals) applies the one automatic exception,
- * the first-SL-hit 'lost' mark. Returns the levels whose FIRST hit
+ * the caller (evaluateSignals) applies the automatic results, the
+ * fresh-TP1-hit 'won' mark and the first-SL-hit 'lost' mark. Returns the levels whose FIRST hit
  * this call recorded (their *_hit_at was still null on the snapshot
  * the caller read), so the owner can be notified once. */
 function trackFiveNineHits(db, s, price) {
