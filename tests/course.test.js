@@ -27,10 +27,10 @@ const HEADING = '20 Pips a Day — The 4xPulse D1 Method Course';
 const BODY = 'Ten lessons that teach the 4xPulse daily-chart method: start with the daily chart, line up your timeframes, make the decision at the 5 PM New York close, and manage risk by the rules. You get the course app — with its downloadable offline copy — and the course book together. One package, yours to keep.';
 const BUTTON = 'Get the course — $97';
 const FINE = 'Education only. This course teaches a method; it does not include live signals. Trading forex carries risk, and results are not guaranteed.';
-const APP_BYTES = 43209;
-const APP_SHA256 = 'a8179bdd775cc36aba8aa1faf4a6f91ba14fee959840bb765a0f385ece5550a6';
-const BOOK_BYTES = 476481;
-const BOOK_SHA256 = '03763386798f49c50b14f7647dd355413e0883eaa9df2237ad6dd932f6a01a41';
+const APP_BYTES = 43239;
+const APP_SHA256 = 'e9ae1792b6b9733ead07105460927a130e7ab91aa378fc67796a2343523489bc';
+const BOOK_BYTES = 476997;
+const BOOK_SHA256 = '793e2a69ec96973b359f85548979eea8739da62e372547a0a9d10a80df60ad65';
 const BANNED = [/five nine/i, /five_nine/i, /five of nine/i, /5 of 9/i, /confluence/i, /nine-check/i];
 
 function homepageHtml() {
