@@ -382,6 +382,22 @@ h3.subhead { color: var(--gold); margin: 18px 0 8px; font-size: 1.05rem; }
 .subscription-card .fine { font-size: 0.7rem; }
 .subscription-card .subscribe-form { margin-top: 10px; }
 .subscription-card .subscribe-form input { width: 100%; margin: 4px 0 8px; }
+/* Course card (2026-12-23): directly under the Subscription card in
+   the same intro offers stack, with the same 640px width and border
+   treatment. Type matches the Challenge and Subscription cards'
+   quiet sizing. */
+.course-card {
+  max-width: 640px;
+  width: 100%;
+  margin: 10px auto 4px;
+  border-radius: 8px;
+}
+.course-card h2 { font-size: 0.88rem; margin-bottom: 8px; overflow-wrap: break-word; }
+.course-card p { font-size: 0.88rem; }
+.course-card .btn { font-size: 0.88rem; padding: 7px 18px; white-space: normal; max-width: 100%; overflow-wrap: break-word; }
+.course-card .fine { font-size: 0.7rem; }
+.course-card .course-order-form { margin-top: 10px; }
+.course-card .course-order-form input { width: 100%; margin: 4px 0 8px; }
 .signals-toolbar {
   display: flex;
   justify-content: space-between;

@@ -20,6 +20,7 @@ const views = require('./src/views');
 const auth = require('./src/auth');
 const mail = require('./src/mail');
 const indicators = require('./src/indicators');
+const course = require('./src/course');
 const agent = require('./src/agent');
 const notify = require('./src/notify');
 const health = require('./src/health');
@@ -117,6 +118,8 @@ app.post('/webhooks/stripe', express.raw({ type: 'application/json' }), async (r
     // tells them apart.
     if (session.metadata && session.metadata.kind === 'indicator') {
       await fulfillIndicatorOrder(session, 'webhook');
+    } else if (session.metadata && session.metadata.kind === 'course') {
+      await fulfillCourseOrder(session, 'webhook');
     } else if (session.metadata && session.metadata.kind === 'subscription') {
       await activateSubscriptionFromSession(session, 'webhook');
     } else {
@@ -324,6 +327,36 @@ async function fulfillIndicatorOrder(session, source) {
   await sendIndicatorEmailForOrder(paid);
   console.log(`[${source}] Indicator order #${paid.id} paid; ${paid.product} ($${(paid.amount_cents / 100).toFixed(2)}) for ${paid.buyer_email}`);
   return db.getIndicatorOrder(paid.id);
+}
+
+// --- course orders ---------------------------------------------------------
+// Same pattern as indicators: mark paid (idempotent), then email the
+// buyer a durable download link for the course package (course app +
+// course book, served from the baked-in data in src/course.js).
+async function sendCourseEmailForOrder(order) {
+  const downloadUrl = `${BASE_URL}/course/${order.access_token}`;
+  const result = await mail.sendCourseEmail({
+    buyerName: order.buyer_name,
+    buyerEmail: order.buyer_email,
+    productName: course.PRODUCT.name,
+    amountLabel: `$${(order.amount_cents / 100).toFixed(2)}`,
+    downloadUrl,
+    packages: course.packageContents(),
+  });
+  if (result.sent) db.setCourseOrderEmailStatus(order.id, 'sent');
+  else if (result.reason === 'not_configured') db.setCourseOrderEmailStatus(order.id, 'not_configured');
+  else db.setCourseOrderEmailStatus(order.id, 'failed', result.error || 'unknown error');
+}
+
+/** Mark a course order paid (idempotent) and send the download email. */
+async function fulfillCourseOrder(session, source) {
+  const order = db.getCourseOrderBySession(session.id);
+  if (!order) { console.error(`[${source}] No course order for Stripe session ${session.id}`); return null; }
+  if (order.status === 'paid') return db.getCourseOrder(order.id);
+  const paid = db.markCourseOrderPaid(order.id, session.payment_intent || null);
+  await sendCourseEmailForOrder(paid);
+  console.log(`[${source}] Course order #${paid.id} paid; course package ($${(paid.amount_cents / 100).toFixed(2)}) for ${paid.buyer_email}`);
+  return db.getCourseOrder(paid.id);
 }
 
 // --- monthly subscription --------------------------------------------------
@@ -744,6 +777,51 @@ app.post('/api/indicator-orders', async (req, res) => {
   }
 });
 
+// Create a course order + Stripe Checkout session for the $97 course
+// package (course app + course book, one payment). Mirrors the
+// indicator checkout exactly. The package files are baked into the
+// code (src/course.js), so availability is a data-integrity check: if
+// the baked bytes ever failed to verify, checkout never starts —
+// nobody can pay for a package that cannot be delivered whole.
+app.post('/api/course-orders', async (req, res) => {
+  const { name, email } = req.body || {};
+  if (!name || typeof name !== 'string' || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please provide your name and a valid email.' });
+  }
+  if (!course.isAvailable()) {
+    return res.status(409).json({ error: 'The course is not available yet — its download files have not been published. Please check back soon.' });
+  }
+  if (!stripe) return res.status(503).json({ error: 'Payments are not configured yet. Please try again later.' });
+  const token = crypto.randomBytes(24).toString('hex');
+  const order = db.createCourseOrder({
+    buyerName: name.trim(), buyerEmail: email.trim(),
+    accessToken: token, amountCents: course.PRODUCT.priceCents,
+  });
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: 'payment',
+      payment_method_types: ['card'],
+      line_items: [{
+        price_data: {
+          currency: 'usd',
+          unit_amount: course.PRODUCT.priceCents,
+          product_data: { name: `Forex Pulse — ${course.PRODUCT.name}` },
+        },
+        quantity: 1,
+      }],
+      metadata: { order_id: String(order.id), kind: 'course' },
+      customer_email: order.buyer_email,
+      success_url: `${BASE_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${BASE_URL}/?checkout=cancelled`,
+    });
+    db.setCourseOrderSession(order.id, session.id);
+    res.json({ checkoutUrl: session.url });
+  } catch (e) {
+    console.error('Stripe course checkout error:', e.message);
+    res.status(500).json({ error: 'Could not start checkout. Please try again.' });
+  }
+});
+
 // Start a monthly-subscription checkout: Stripe Checkout in
 // subscription mode against the one $199/month Price. Mirrors the
 // signal and indicator checkout shapes; the webhook and /success
@@ -831,6 +909,15 @@ app.get('/success', async (req, res) => {
       }
       return res.send(views.indicatorSuccessPage({ order: null }));
     }
+    // Course purchase: fulfill the course order and show its download.
+    if (session.metadata && session.metadata.kind === 'course') {
+      const corder = db.getCourseOrderBySession(session.id);
+      if (session.payment_status === 'paid' && corder) {
+        const paid = await fulfillCourseOrder(session, 'success-page');
+        return res.send(views.courseSuccessPage({ order: paid, emailSent: paid.email_status === 'sent' }));
+      }
+      return res.send(views.courseSuccessPage({ order: null }));
+    }
     // Monthly subscription: activate the subscriber (idempotent with
     // the webhook), set their cookie on this device too, and show the
     // subscription confirmation with their personal link.
@@ -913,6 +1000,37 @@ app.get('/download/:token/:product', (req, res) => {
   res.download(fullPath, filename, (err) => {
     if (err && !res.headersSent) res.status(404).send('Download not available. Please try again or contact Forex Pulse.');
   });
+});
+
+// --- course downloads (token-gated, baked-in package files) ---------------
+// Durable download page for a paid course order (also emailed to the
+// buyer). Lists one download link per file in the package.
+app.get('/course/:token', (req, res) => {
+  const order = db.getCourseOrderByToken(req.params.token);
+  if (!order || order.status !== 'paid') {
+    return res.status(404).send(views.courseDownloadPage({ order: null }));
+  }
+  res.send(views.courseDownloadPage({ order }));
+});
+
+// Serve one package file. The file key is checked against the fixed
+// package list in src/course.js ('app' or 'book') — never a path from
+// the request — and the bytes come from the baked-in data modules, so
+// nothing else on disk can be reached through this route. The paid
+// order is re-checked on every hit, exactly like the indicator and
+// calculator downloads.
+app.get('/course/:token/:file', (req, res) => {
+  const order = db.getCourseOrderByToken(req.params.token);
+  if (!order || order.status !== 'paid') {
+    return res.status(404).send('Download not found. If you paid for the course, check your confirmation email for the correct link.');
+  }
+  const file = course.fileByKey(req.params.file);
+  if (!file) return res.status(404).send('Download not found.');
+  const buf = file.buffer();
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+  res.setHeader('Content-Length', buf.length);
+  res.end(buf);
 });
 
 // --- first-purchase bonus download (Forex Pulse Profit Calculator) -------
@@ -1001,6 +1119,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     signals: allSignals,
     orders: db.listOrders(),
     indicatorOrders: db.listIndicatorOrders(),
+    courseOrders: db.listCourseOrders(),
     leads: db.listLeads(),
     alertSubscribers: db.listAlertSubscribers(),
     subscribers: db.listSubscribers(),
@@ -1206,6 +1325,18 @@ app.post('/owner/indicator-orders/:id/resend', auth.requireOwner, async (req, re
   const msg = after.email_status === 'sent'
     ? `Download email sent to ${after.buyer_email}.`
     : `Email could not be sent (${after.email_status}). Send the download link manually: ${BASE_URL}/download/${after.access_token} for ${product ? product.name : after.product}.`;
+  res.redirect('/owner?notice=' + encodeURIComponent(msg));
+});
+
+app.post('/owner/course-orders/:id/resend', auth.requireOwner, async (req, res) => {
+  const order = db.getCourseOrder(Number(req.params.id));
+  if (!order) return res.redirect('/owner?error=' + encodeURIComponent('Course order not found.'));
+  if (order.status !== 'paid') return res.redirect('/owner?error=' + encodeURIComponent('Only paid orders can be emailed.'));
+  await sendCourseEmailForOrder(order);
+  const after = db.getCourseOrder(order.id);
+  const msg = after.email_status === 'sent'
+    ? `Download email sent to ${after.buyer_email}.`
+    : `Email could not be sent (${after.email_status}). Send the download link manually: ${BASE_URL}/course/${after.access_token} for ${course.PRODUCT.name}.`;
   res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 

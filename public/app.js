@@ -304,6 +304,45 @@
   const refreshBtn = document.getElementById('refresh-btn');
   if (refreshBtn) refreshBtn.addEventListener('click', refreshPrices);
 
+  // Course purchase: same Stripe Checkout pattern as the indicator
+  // purchases — name + email, then a payment-mode Checkout session
+  // (POST /api/course-orders) and off to Stripe.
+  document.addEventListener('submit', async function (e) {
+    const form = e.target.closest('.course-order-form');
+    if (!form) return;
+    e.preventDefault();
+    const name = form.querySelector('input[name="name"]').value.trim();
+    const email = form.querySelector('input[name="email"]').value.trim();
+    if (!name || !email || email.indexOf('@') < 0) {
+      alert('Please enter your name and a valid email.');
+      return;
+    }
+    trackEvent('buy_click');
+    const btn = form.querySelector('button[type="submit"]');
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Starting secure checkout…';
+    try {
+      const res = await fetch('/api/course-orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, email: email }),
+      });
+      const data = await res.json();
+      if (data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+      } else {
+        alert(data.error || 'Could not start checkout. Please try again.');
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    } catch (err) {
+      alert('Could not start checkout. Please try again.');
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+
   // Signal alert signup: the email option in the "Get signal alerts"
   // box. One alert per new signal — the email only ever says a new
   // signal was posted, never the signal itself.

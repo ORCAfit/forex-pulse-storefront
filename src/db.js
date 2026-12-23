@@ -66,6 +66,28 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
+  -- Course orders ("20 Pips a Day — The 4xPulse D1 Method Course",
+  -- $97 one-time; owner-approved package 2026-12-23): separate from
+  -- signal and indicator orders, same shape as indicator_orders. One
+  -- product only, so no product column — the package is defined in
+  -- src/course.js.
+  CREATE TABLE IF NOT EXISTS course_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    buyer_name TEXT NOT NULL,
+    buyer_email TEXT NOT NULL,
+    access_token TEXT NOT NULL UNIQUE,
+    stripe_session_id TEXT,
+    stripe_payment_intent TEXT,
+    amount_cents INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'usd',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','failed')),
+    email_status TEXT NOT NULL DEFAULT 'pending' CHECK (email_status IN ('pending','sent','failed','not_configured')),
+    email_error TEXT,
+    created_at TEXT NOT NULL,
+    paid_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_course_orders_token ON course_orders(access_token);
+  CREATE INDEX IF NOT EXISTS idx_course_orders_session ON course_orders(stripe_session_id);
   -- Leads left by visitors through Ask Forex Pulse: an email address
   -- or a Telegram handle, from someone with a question about the 5 PM
   -- signal update or because the assistant could not answer. Owner-only
@@ -955,6 +977,51 @@ function listIndicatorOrders() {
   return db.prepare('SELECT * FROM indicator_orders ORDER BY created_at DESC').all();
 }
 
+// --- Course orders ($97 course package; separate from signal and
+// indicator orders, same lifecycle: pending -> paid, delivery email
+// status tracked on the row) -------------------------------------------
+function createCourseOrder({ buyerName, buyerEmail, accessToken, amountCents }) {
+  const ts = nowIso();
+  const r = db.prepare(
+    'INSERT INTO course_orders (buyer_name, buyer_email, access_token, amount_cents, status, email_status, created_at) VALUES (?,?,?,?,?,?,?)'
+  ).run(buyerName, buyerEmail, accessToken, amountCents, 'pending', 'pending', ts);
+  return getCourseOrder(r.lastInsertRowid);
+}
+
+function getCourseOrder(id) {
+  return db.prepare('SELECT * FROM course_orders WHERE id = ?').get(id) || null;
+}
+
+function getCourseOrderByToken(token) {
+  return db.prepare('SELECT * FROM course_orders WHERE access_token = ?').get(token) || null;
+}
+
+function getCourseOrderBySession(sessionId) {
+  return db.prepare('SELECT * FROM course_orders WHERE stripe_session_id = ?').get(sessionId) || null;
+}
+
+function setCourseOrderSession(id, sessionId) {
+  db.prepare('UPDATE course_orders SET stripe_session_id = ? WHERE id = ?').run(sessionId, id);
+  return getCourseOrder(id);
+}
+
+function markCourseOrderPaid(id, paymentIntent) {
+  const ts = nowIso();
+  db.prepare("UPDATE course_orders SET status = 'paid', stripe_payment_intent = ?, paid_at = ? WHERE id = ?")
+    .run(paymentIntent || null, ts, id);
+  return getCourseOrder(id);
+}
+
+function setCourseOrderEmailStatus(id, emailStatus, error) {
+  db.prepare('UPDATE course_orders SET email_status = ?, email_error = ? WHERE id = ?')
+    .run(emailStatus, error || null, id);
+  return getCourseOrder(id);
+}
+
+function listCourseOrders() {
+  return db.prepare('SELECT * FROM course_orders ORDER BY created_at DESC').all();
+}
+
 // --- Visitor counting (aggregate only) ------------------------------------
 // Metrics: visit (landing page load), chat_open (Ask Forex Pulse panel
 // opened), question (agent message sent), buy_click (unlock button or a
@@ -1326,6 +1393,9 @@ module.exports = {
   createIndicatorOrder, getIndicatorOrder, getIndicatorOrderByToken,
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,
+  createCourseOrder, getCourseOrder, getCourseOrderByToken,
+  getCourseOrderBySession, setCourseOrderSession, markCourseOrderPaid,
+  setCourseOrderEmailStatus, listCourseOrders,
   recordVisitorMetric, getVisitorStats, VISITOR_METRICS,
   getFiveNineDraft, getFiveNineDraftByClientId, listFiveNineDrafts,
   upsertFiveNineDraft, discardFiveNineDraft, publishFiveNineDraft,

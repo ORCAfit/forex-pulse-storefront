@@ -221,6 +221,46 @@ async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLa
   });
 }
 
+// Buyer email for a paid course order (owner-approved package,
+// 2026-12-23): durable download link for the course download page,
+// which serves the two package files (course app HTML + course book
+// PDF). Same SMTP / not-configured behaviour as the indicator email.
+// `packages` is [{ key, filename, items }] from
+// course.packageContents(). Education only — no signals, no levels,
+// no promise of results, and nothing about any other product's method.
+function courseEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages }) {
+  const blocks = packages.map((pkg) => {
+    const items = pkg.items.map((it) => `<li>${it}</li>`).join('');
+    return `<p><b>${pkg.filename}</b></p><ul>${items}</ul>`;
+  }).join('');
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse — your course download</h2>
+      <p>Hi ${buyerName},</p>
+      <p>Your ${amountLabel} payment was received. Here is your course:</p>
+      <p><b>${productName}</b></p>
+      ${blocks}
+      <p>Download both files any time here: <a href="${downloadUrl}">${downloadUrl}</a></p>
+      <p><b>How to use it:</b></p>
+      <ol>
+        <li>Download the course app file and open it in any web browser — it works offline, and your lesson check-offs save on your device.</li>
+        <li>Open the course book PDF to read the same ten lessons in print, or print it and work through it on paper.</li>
+        <li>Work one lesson at a time, in order, and check each lesson off in the app as you finish it.</li>
+      </ol>
+      <p style="color:#666;font-size:13px">Education only. This course teaches a method; it does not include live signals. Trading forex carries risk, and results are not guaranteed. This is not financial advice.</p>
+      <p style="color:#666;font-size:13px">Copyright (C) 2026 DEUS. All rights reserved. Licensed for your own use only — you may NOT copy, share, repost, resell or redistribute the course, in whole or in part, without DEUS's written permission. One-time purchase, no expiration date.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendCourseEmail({ buyerName, buyerEmail, productName, amountLabel, downloadUrl, packages }) {
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: `Forex Pulse — your ${productName} download`,
+    html: courseEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages }),
+  });
+}
+
 // Fully generic alert email for signal-alert subscribers (owner's
 // instruction, 2026-12-18): says only that a new signal has been posted
 // on Forex Pulse, with a link to the storefront. NEVER names the pair,
@@ -434,7 +474,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   });
 }
 
-module.exports = { sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+module.exports = { sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
   sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml,
   // Email counts as configured when EITHER route is set: with only the
   // fallback configured, sends still go out (via the fallback). The
