@@ -17,6 +17,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fp-course-'));
 process.env.DATABASE_PATH = path.join(dir, 'test.db');
 const test = require('node:test'); const assert = require('node:assert/strict');
 const db = require('../src/db');
+const auth = require('../src/auth');
 const views = require('../src/views');
 const course = require('../src/course');
 const courseApp = require('../src/course-app');
@@ -99,6 +100,16 @@ test('course order lifecycle: create, session, paid, email status', () => {
   const emailed = db.setCourseOrderEmailStatus(o.id, 'sent');
   assert.equal(emailed.email_status, 'sent');
   assert.ok(db.listCourseOrders().some((x) => x.id === o.id), 'listed for the Owner view');
+});
+
+test('course order delete: pending order removed, paid order refused (hard guard)', () => {
+  const pending = db.createCourseOrder({ buyerName: 'Del Pending', buyerEmail: 'del-pending@example.test', accessToken: 'course-tok-del-pending', amountCents: 9700 });
+  assert.equal(db.deleteCourseOrder(pending.id), true, 'pending (unpaid) order deleted');
+  assert.equal(db.getCourseOrder(pending.id), null, 'pending row is gone');
+  const paid = db.createCourseOrder({ buyerName: 'Del Paid', buyerEmail: 'del-paid@example.test', accessToken: 'course-tok-del-paid', amountCents: 9700 });
+  db.markCourseOrderPaid(paid.id, 'pi_test_del_paid');
+  assert.equal(db.deleteCourseOrder(paid.id), false, 'paid order delete refused by the SQL guard');
+  assert.equal(db.getCourseOrder(paid.id).status, 'paid', 'paid row untouched');
 });
 
 test('buyer email: download link, both files, price, education-only line, no banned terms', async () => {
@@ -193,6 +204,58 @@ test('server: checkout gating and the token-gated course downloads', async () =>
     assert.equal(crypto.createHash('sha256').update(bookBody).digest('hex'), BOOK_SHA256, 'served book bytes are the approved file');
 
     assert.equal((await fetch(base + '/course/course-tok-paid/bogus')).status, 404, 'unknown file key refused');
+  } finally {
+    child.kill('SIGTERM');
+  }
+});
+
+test('server: owner deletes a pending course order; paid delete refused; anonymous refused', async () => {
+  const port = await new Promise((resolve, reject) => {
+    const srv = net.createServer(); srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); });
+  });
+  const env = { ...process.env, PORT: String(port), DATABASE_PATH: process.env.DATABASE_PATH,
+    BASE_URL: `http://127.0.0.1:${port}`, SESSION_SECRET: 'fake-test-secret', OWNER_PASSCODE: 'fake-test-passcode' };
+  for (const k of Object.keys(env)) if (/^(SMTP|STRIPE|TELEGRAM|DISCORD|ELEVENLABS)_/.test(k)) delete env[k];
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = ''; child.stdout.on('data', (d) => log += d); child.stderr.on('data', (d) => log += d);
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; ; i++) {
+      try { if ((await fetch(base + '/healthz')).ok) break; } catch (_) { /* not up yet */ }
+      if (i > 100 || child.exitCode !== null) throw new Error('server did not start: ' + log);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    process.env.SESSION_SECRET = 'fake-test-secret';
+    const cookie = { Cookie: `fp_owner=${auth.makeOwnerCookie()}` };
+
+    const pending = db.createCourseOrder({ buyerName: 'Http Pending', buyerEmail: 'http-pending@example.test', accessToken: 'course-tok-http-pending', amountCents: 9700 });
+    const paid = db.createCourseOrder({ buyerName: 'Http Paid', buyerEmail: 'http-paid@example.test', accessToken: 'course-tok-http-paid', amountCents: 9700 });
+    db.markCourseOrderPaid(paid.id, 'pi_test_http_paid');
+
+    // Anonymous: bounced to the login page, row untouched.
+    let res = await fetch(`${base}/owner/course-orders/${pending.id}/delete`, { method: 'POST', redirect: 'manual' });
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get('location'), /\/owner\/login/);
+    assert.ok(db.getCourseOrder(pending.id), 'anonymous delete did nothing');
+
+    // Owner deletes the pending order: notice redirect, row gone.
+    res = await fetch(`${base}/owner/course-orders/${pending.id}/delete`, { method: 'POST', redirect: 'manual', headers: cookie });
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get('location'), /\/owner\?notice=/);
+    assert.equal(db.getCourseOrder(pending.id), null, 'pending row deleted through the route');
+
+    // Owner tries to delete the paid order: error redirect, row intact.
+    res = await fetch(`${base}/owner/course-orders/${paid.id}/delete`, { method: 'POST', redirect: 'manual', headers: cookie });
+    assert.equal(res.status, 302);
+    assert.match(res.headers.get('location'), /\/owner\?error=/);
+    assert.match(decodeURIComponent(res.headers.get('location')), /Only pending \(unpaid\) course orders can be deleted/);
+    assert.equal(db.getCourseOrder(paid.id).status, 'paid', 'paid row untouched');
+
+    // Unknown id: error redirect, nothing else touched.
+    res = await fetch(`${base}/owner/course-orders/999999/delete`, { method: 'POST', redirect: 'manual', headers: cookie });
+    assert.equal(res.status, 302);
+    assert.match(decodeURIComponent(res.headers.get('location')), /Course order not found/);
   } finally {
     child.kill('SIGTERM');
   }

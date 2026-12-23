@@ -1022,6 +1022,14 @@ function listCourseOrders() {
   return db.prepare('SELECT * FROM course_orders ORDER BY created_at DESC').all();
 }
 
+function deleteCourseOrder(id) {
+  // Hard guard: only a pending (unpaid) order can ever be deleted —
+  // the status condition is in the SQL itself, so a paid order (a
+  // sales record) is refused even if a caller skips the route check.
+  // Returns true when a row was actually removed.
+  return db.prepare("DELETE FROM course_orders WHERE id = ? AND status = 'pending'").run(id).changes > 0;
+}
+
 // --- Visitor counting (aggregate only) ------------------------------------
 // Metrics: visit (landing page load), chat_open (Ask Forex Pulse panel
 // opened), question (agent message sent), buy_click (unlock button or a
@@ -1395,7 +1403,7 @@ module.exports = {
   setIndicatorOrderEmailStatus, listIndicatorOrders,
   createCourseOrder, getCourseOrder, getCourseOrderByToken,
   getCourseOrderBySession, setCourseOrderSession, markCourseOrderPaid,
-  setCourseOrderEmailStatus, listCourseOrders,
+  setCourseOrderEmailStatus, listCourseOrders, deleteCourseOrder,
   recordVisitorMetric, getVisitorStats, VISITOR_METRICS,
   getFiveNineDraft, getFiveNineDraftByClientId, listFiveNineDrafts,
   upsertFiveNineDraft, discardFiveNineDraft, publishFiveNineDraft,

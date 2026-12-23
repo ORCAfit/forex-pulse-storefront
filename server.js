@@ -1340,6 +1340,18 @@ app.post('/owner/course-orders/:id/resend', auth.requireOwner, async (req, res) 
   res.redirect('/owner?notice=' + encodeURIComponent(msg));
 });
 
+// Delete a course order (Owner view only): only a pending (unpaid)
+// order can be removed — a paid order is a sales record, so the
+// delete is refused here and again by the SQL guard in
+// db.deleteCourseOrder.
+app.post('/owner/course-orders/:id/delete', auth.requireOwner, (req, res) => {
+  const order = db.getCourseOrder(Number(req.params.id));
+  if (!order) return res.redirect('/owner?error=' + encodeURIComponent('Course order not found.'));
+  if (order.status !== 'pending') return res.redirect('/owner?error=' + encodeURIComponent('Only pending (unpaid) course orders can be deleted.'));
+  db.deleteCourseOrder(order.id);
+  res.redirect('/owner?notice=' + encodeURIComponent(`Pending course order #${order.id} (${order.buyer_email}) deleted.`));
+});
+
 // Leads (Owner view only): mark a lead contacted once the owner has
 // replied, or delete it (e.g. spam). Leads are never shown publicly.
 app.post('/owner/leads/:id/contacted', auth.requireOwner, (req, res) => {

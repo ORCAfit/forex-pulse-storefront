@@ -825,7 +825,8 @@ function courseOrderRow(o) {
     <td>${emailCell}${manual}</td>
     <td>${fmtTime(o.created_at)}</td>
     <td>${o.status === 'paid' ? `<a href="/course/${esc(o.access_token)}">Download page</a>` : ''}${o.status === 'paid' && o.email_status !== 'sent'
-      ? `<form method="post" action="/owner/course-orders/${o.id}/resend"><button class="btn btn-small">Resend email</button></form>` : ''}</td>
+      ? `<form method="post" action="/owner/course-orders/${o.id}/resend"><button class="btn btn-small">Resend email</button></form>` : ''}${o.status === 'pending'
+      ? `<form method="post" action="/owner/course-orders/${o.id}/delete"><button class="btn btn-small">Delete</button></form>` : ''}</td>
   </tr>`;
 }
 
