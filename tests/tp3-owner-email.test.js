@@ -91,7 +91,7 @@ test('one recipient failing blocks/resends neither the release nor the other rec
   assert.equal(db.getSignal(s.id).status,'won'); // auto-marked at release
 });
 
-test('release paths: emergency, TP2 floor, queued 6 PM, next cycle — Owner only on release',async()=>{
+test('release paths: emergency, TP2 floor, queued 7 PM, next cycle — Owner only on release',async()=>{
   let s=held('OWC/CCC'); let r=await svc.handleSignal(s.id,outside);
   assert.equal(r.status,'held'); assert.equal(ownerRows(r).length,0);
   r=await svc.release(r.id,outside);
@@ -105,10 +105,10 @@ test('release paths: emergency, TP2 floor, queued 6 PM, next cycle — Owner onl
   await svc.handleSignal(s.id,new Date('2026-12-17T10:01:00Z'),{price:101.6,time:'2026.12.17 01:02:03'});
   assert.equal(ownerSent.length,n);
 
-  s=signal('OWE/EEE'); r=await svc.handleSignal(s.id,new Date('2026-12-16T22:30:00Z')); // 5:30 PM ET
+  s=signal('OWE/EEE'); r=await svc.handleSignal(s.id,new Date('2026-12-16T23:30:00Z')); // 6:30 PM ET
   assert.equal(r.status,'queued'); assert.equal(ownerRows(r).length,0);
-  await svc.processDue(new Date('2026-12-16T22:59:00Z')); assert.equal(ownerRows(r).length,0);
-  await svc.processDue(new Date('2026-12-16T23:00:00Z')); // 6 PM recheck
+  await svc.processDue(new Date('2026-12-16T23:59:00Z')); assert.equal(ownerRows(r).length,0);
+  await svc.processDue(new Date('2026-12-17T00:00:00Z')); // 7 PM recheck
   r=db.getTp3Recommendation(r.id); assert.equal(r.status,'ready'); bothSent(r);
 
   s=held('OWF/FFF'); r=await svc.handleSignal(s.id,outside);
@@ -120,7 +120,7 @@ test('release paths: emergency, TP2 floor, queued 6 PM, next cycle — Owner onl
 test('held/queued manual-close cancelled before release: no Owner rows, never send',async()=>{
   const h=held('OWG/GGG'); let r=await svc.handleSignal(h.id,outside);
   db.setSignalStatus(h.id,'closed'); svc.cancelForManualClose(h.id,outside);
-  const q=signal('OWH/HHH'); const qr=await svc.handleSignal(q.id,new Date('2026-12-16T22:30:00Z'));
+  const q=signal('OWH/HHH'); const qr=await svc.handleSignal(q.id,new Date('2026-12-16T23:30:00Z'));
   db.setSignalStatus(q.id,'won'); svc.cancelForManualClose(q.id,outside);
   const n=ownerSent.length;
   await svc.processDue(new Date('2026-12-20T15:00:00Z'));

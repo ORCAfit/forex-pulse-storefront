@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Direction-free 5 PM signal notices to Telegram + Discord + email.
+ * Direction-free 6 PM signal notices to Telegram + Discord + email.
  *
  * When the owner posts a new signal, a short notice goes out saying a
  * new D1 signal is available for that pair — NEVER the direction, entry,
@@ -51,7 +51,7 @@ function configured() {
 function noticeText(signal) {
   return [
     `Forex Pulse — a new D1 signal is available for ${signal.pair}.`,
-    'Posted 5:00 PM New York time. $20 per signal — direction, entry, take profit and stop loss stay locked until purchase.',
+    'Posted 6:00 PM New York time. $20 per signal — direction, entry, take profit and stop loss stay locked until purchase.',
     `View it here: ${BASE_URL}`,
   ].join('\n');
 }
@@ -202,7 +202,7 @@ function lastNoticeResult() {
 
 // Owner app announcement (owner order, 2026-12-19): the Owner page's
 // "Post app link to Telegram & Discord" button sends this one fixed
-// message through the same two channels as the 5 PM signal notices.
+// message through the same two channels as the 6 PM signal notices.
 // It is sent ONLY when the owner presses the button — never
 // automatically — and every press is recorded per channel in
 // app_announcements (src/db.js), so the Owner page shows the last

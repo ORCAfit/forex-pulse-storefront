@@ -231,7 +231,7 @@ test('homepage: subscription card with the exact approved copy, below the Challe
     priceByPair: {}, calendar: { ok: true, events: [] }, indicatorAvailability: {},
   });
   assert.ok(html.includes('<h2>4xPulse Monthly Subscription — $199 a month</h2>'), 'exact heading');
-  assert.ok(html.includes("Every D1 signal, unlocked. Signals post Sunday–Thursday at 5 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it's $199."), 'exact body');
+  assert.ok(html.includes("Every D1 signal, unlocked. Signals post Sunday–Thursday at 6 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it's $199."), 'exact body');
   assert.ok(html.includes('>Subscribe — $199/month</button>'), 'exact button');
   assert.ok(html.includes("Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk."), 'exact small print');
   const challengeAt = html.indexOf('challenge-card');

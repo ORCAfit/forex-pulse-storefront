@@ -550,7 +550,7 @@ function appLandingPage() {
 function alertsSection() {
   return `<section class="card" id="signal-alerts">
   <h2>Get signal alerts</h2>
-  <p class="dash-sub">New D1 signals post Sunday through Thursday at 5:00 PM New York time. Pick one way to hear about it — we'll tell you when a new signal has been posted.</p>
+  <p class="dash-sub">New D1 signals post Sunday through Thursday at 6:00 PM New York time. Pick one way to hear about it — we'll tell you when a new signal has been posted.</p>
   <div class="alert-options">
     <a class="btn alert-btn alert-telegram" href="https://t.me/forex_pulse_daily" target="_blank" rel="noopener">Telegram — join the channel</a>
     <a class="btn alert-btn alert-discord" href="https://discord.gg/CaYUYMrNx" target="_blank" rel="noopener">Discord — join the server</a>
@@ -585,11 +585,11 @@ function agentWidget() {
       <button type="submit" class="btn btn-gold fp-agent-send">Send</button>
     </form>
     <div class="fp-agent-lead">
-      <button type="button" class="fp-agent-lead-toggle" id="fp-agent-lead-toggle">Have a question about the 5 PM signal update? Leave your contact</button>
+      <button type="button" class="fp-agent-lead-toggle" id="fp-agent-lead-toggle">Have a question about the 6 PM signal update? Leave your contact</button>
       <form class="fp-agent-lead-form" id="fp-agent-lead-form" hidden>
         <input type="text" id="fp-agent-lead-input" placeholder="Email or Telegram handle (e.g. @yourname)" autocomplete="off" maxlength="120">
         <select id="fp-agent-lead-reason" aria-label="Why are you leaving your contact?">
-          <option value="signal_5pm">I have a question about the 5 PM signal update</option>
+          <option value="signal_5pm">I have a question about the 6 PM signal update</option>
           <option value="unanswered">My question wasn't answered</option>
           <option value="other">Something else</option>
         </select>
@@ -630,7 +630,7 @@ function challengeCard() {
 function subscriptionCard() {
   return `<div class="card subscription-card">
   <h2>4xPulse Monthly Subscription — $199 a month</h2>
-  <p>Every D1 signal, unlocked. Signals post Sunday–Thursday at 5 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it's $199.</p>
+  <p>Every D1 signal, unlocked. Signals post Sunday–Thursday at 6 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it's $199.</p>
   <form class="subscribe-form" id="subscribe-form">
     <input type="text" name="name" placeholder="Your name" required>
     <input type="email" name="email" placeholder="Your email" required>
@@ -674,7 +674,7 @@ function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToda
         unlocked: unlockedIds.has(s.id),
         livePips: pipsFor(s, priceByPair[s.pair]),
       })).join('')
-    : '<p class="empty">No open signals right now. Check back after the 5:00 PM New York update.</p>';
+    : '<p class="empty">No open signals right now. Check back after the 6:00 PM New York update.</p>';
   const openByPair = new Map();
   for (const s of openSignals) if (!openByPair.has(s.pair)) openByPair.set(s.pair, s);
 
@@ -921,7 +921,7 @@ function tp3RecommendationsSection(rows, ownerEmails) {
   }).join('');
   return `<section class="card">
   <h2>TP3 close recommendations</h2>
-  <p class="fine">The Sender carries the TP3 event here. On release the site records the release and sends one private Owner email to each of your configured Owner addresses — even with no paid buyers — and NO email to buyers or subscribers: a customer email about a TP3 or flip would tell them the pair finished, and they could ride the reversal without paying for the next signal (owner order, 2026-12-21). Customers see the result in the public Performance Log. A TP3 recommendation is never posted to the public Telegram or Discord. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 5:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 4:30–6:00 PM New York, an event with no replacement yet visible is queued and rechecked at 6:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. Pending or failed Owner email has NOT sent.</p>
+  <p class="fine">The Sender carries the TP3 event here. On release the site records the release and sends one private Owner email to each of your configured Owner addresses — even with no paid buyers — and NO email to buyers or subscribers: a customer email about a TP3 or flip would tell them the pair finished, and they could ride the reversal without paying for the next signal (owner order, 2026-12-21). Customers see the result in the public Performance Log. A TP3 recommendation is never posted to the public Telegram or Discord. A same-pair replacement draft or newer open same-pair signal holds it here and auto-releases it on whichever comes first: a valid TP2-floor event from MT4 (armed only when TP3 finished beyond TP2 in the profit direction) or the next D1 posting cycle (the first Sunday–Thursday 6:00 PM New York posting moment at least 12 hours after the hold). TP3 at or before TP2 uses the next-cycle fallback only. No involvement from you is required. The button is emergency manual release only. Sunday–Thursday 5:30–7:00 PM New York, an event with no replacement yet visible is queued and rechecked at 7:00 PM; a floor reached while queued is recorded here privately, never sends early, and releases at that recheck if a replacement exists. Pending or failed Owner email has NOT sent.</p>
   ${(rows || []).length ? body : '<p class="empty">No TP3 close recommendations yet.</p>'}
 </section>`;
 }
@@ -1066,12 +1066,12 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
 
 <section class="card">
   <h2>Leads</h2>
-  <p class="fine">Visitors who left an email address or Telegram handle through Ask Forex Pulse — because the assistant could not answer them, or because they have a question about the 5 PM signal update. Owner-only: leads are never shown anywhere public. Reply to the visitor yourself; nothing here promises a signal.</p>
+  <p class="fine">Visitors who left an email address or Telegram handle through Ask Forex Pulse — because the assistant could not answer them, or because they have a question about the 6 PM signal update. Owner-only: leads are never shown anywhere public. Reply to the visitor yourself; nothing here promises a signal.</p>
   ${(leads || []).length ? `<table class="tbl"><thead><tr><th>Contact</th><th>Type</th><th>Reason</th><th>Left</th><th>Status</th><th>Actions</th></tr></thead><tbody>
   ${leads.map((l) => `<tr>
     <td>${esc(l.contact)}${l.note ? `<br><span class="fine">${esc(l.note)}</span>` : ''}</td>
     <td>${esc(l.contact_type)}</td>
-    <td>${l.reason === 'signal_5pm' ? 'Has a question about the 5 PM signal update' : l.reason === 'unanswered' ? 'Question not answered' : 'Other'}</td>
+    <td>${l.reason === 'signal_5pm' ? 'Has a question about the 6 PM signal update' : l.reason === 'unanswered' ? 'Question not answered' : 'Other'}</td>
     <td>${fmtTime(l.created_at)}</td>
     <td>${l.status === 'contacted' ? 'Contacted' : 'New'}</td>
     <td>${l.status === 'new' ? `<form method="post" action="/owner/leads/${l.id}/contacted" style="display:inline"><button class="btn btn-small">Mark contacted</button></form>` : ''}

@@ -620,9 +620,13 @@
         .replace(/\bH1\b/g, 'one-hour')
         .replace(/\bM30\b/g, 'thirty-minute')
         .replace(/\bM15\b/g, 'fifteen-minute')
-        // "5:00 PM" reaches the voice as digits plus letters, and the
-        // voice breaks the phrase apart ("five ... o'clock ... P M").
-        // Spoken as plain words it flows as one phrase: "five o'clock".
+        // "6:00 PM" reaches the voice as digits plus letters, and the
+        // voice breaks the phrase apart ("six ... o'clock ... P M").
+        // Spoken as plain words it flows as one phrase: "six o'clock".
+        // (The 5 PM forms stay for market-close facts: the daily candle
+        // still closes at 5 PM New York.)
+        .replace(/6:00 PM/g, "six o'clock")
+        .replace(/\b6 PM\b/g, "six o'clock")
         .replace(/5:00 PM/g, "five o'clock")
         .replace(/\b5 PM\b/g, "five o'clock")
         .replace(/\bFLR\b/g, 'F L R')

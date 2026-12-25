@@ -168,7 +168,7 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your subscription is active</h2>
       <p>Welcome to the 4xPulse Monthly Subscription — $199 a month. Every D1 signal is now unlocked for you while your subscription is active.</p>
-      <p>Signals post Sunday–Thursday at 5 PM New York time and each new one is emailed to you unlocked — no $20 per signal, no checkout each day.</p>
+      <p>Signals post Sunday–Thursday at 6 PM New York time and each new one is emailed to you unlocked — no $20 per signal, no checkout each day.</p>
       <p><b>Your personal subscriber link</b> (keep it private — anyone with it sees your unlocked signals):<br><a href="${subscriberLink}">${subscriberLink}</a><br>Open it once and this device will show every signal unlocked while your subscription is active.</p>
       ${bonus}
       <p>Manage or cancel your subscription any time here: <a href="${manageUrl}">${manageUrl}</a></p>
@@ -276,7 +276,7 @@ function signalAlertEmailHtml({ signal }) {
       <h2 style="color:#b8860b">4xPulse — new signal alert</h2>
       <p>A new signal has been posted on 4xPulse (${posted} New York).</p>
       <p>View it here: <a href="${BASE_URL}">${BASE_URL}</a></p>
-      <p>Signals post Sunday through Thursday at 5:00 PM New York time and cost $20 each. The direction, entry, take profit and stop loss stay locked until purchase.</p>
+      <p>Signals post Sunday through Thursday at 6:00 PM New York time and cost $20 each. The direction, entry, take profit and stop loss stay locked until purchase.</p>
       <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed. This is not financial advice.</p>
       <p style="color:#666;font-size:13px">You signed up for signal alerts on 4xpulse.com. Reply to this email if you no longer want these alerts.</p>
       <p>— 4xPulse</p>

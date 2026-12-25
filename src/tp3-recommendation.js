@@ -12,10 +12,10 @@
  * first: a valid MT4 TP2-floor event (armed only when TP3 finished
  * beyond TP2 in the profit direction) or the next D1 posting cycle.
  * TP3 at/before TP2 has the next-cycle fallback only. No Owner
- * involvement is required. Sunday-Thursday 4:30-6:00 PM New York is the
- * practical posting window around the 5 PM post: if TP3 arrives then
+ * involvement is required. Sunday-Thursday 5:30-7:00 PM New York is the
+ * practical posting window around the 6 PM post: if TP3 arrives then
  * and no replacement is visible yet, it is queued and rechecked at
- * 6:00 PM; a floor reached while queued is stored privately and never
+ * 7:00 PM; a floor reached while queued is stored privately and never
  * sends early, then releases at that recheck if a replacement exists.
  * Outside that window there is no extra delay. The site has no Bid/Ask
  * feed suitable for this watch, so MT4 watches price and sends the event;
@@ -39,8 +39,8 @@
 const fiveNine = require('./five-nine-entry');
 
 const TIME_ZONE = 'America/New_York';
-const WINDOW_START = 16 * 60 + 30;
-const WINDOW_END = 18 * 60;
+const WINDOW_START = 17 * 60 + 30;
+const WINDOW_END = 19 * 60;
 
 function newYorkParts(date) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -74,10 +74,10 @@ function postingWindowRecheck(now) {
   if (!['Sun', 'Mon', 'Tue', 'Wed', 'Thu'].includes(p.weekday)) return null;
   const minutes = p.hour * 60 + p.minute;
   if (minutes < WINDOW_START || minutes >= WINDOW_END) return null;
-  return newYorkTimeToUtc(p.year, p.month, p.day, 18, 0);
+  return newYorkTimeToUtc(p.year, p.month, p.day, 19, 0);
 }
 
-// Exact automatic release: the first Sunday-Thursday 5:00 PM
+// Exact automatic release: the first Sunday-Thursday 6:00 PM
 // America/New_York posting moment at least 12 hours after the hold.
 // The 12-hour floor prevents release at the same posting moment that
 // created the leak risk. Stored in SQLite, so restart-safe.
@@ -89,7 +89,7 @@ function nextCycleRelease(now) {
     const date = new Date(Date.UTC(p.year, p.month - 1, p.day + add));
     if (date.getUTCDay() > 4) continue; // Sunday (0) through Thursday (4)
     const candidate = newYorkTimeToUtc(
-      date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), 17, 0);
+      date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), 18, 0);
     if (candidate.getTime() - now.getTime() >= 12 * 3600000) return candidate;
   }
   return null;
@@ -217,7 +217,7 @@ function createTp3RecommendationService({ db, mail }) {
     }
     const replacement = db.findSamePairReplacement(signal);
     if (replacement) {
-      // Initial decision with a known replacement, or the 6 PM recheck:
+      // Initial decision with a known replacement, or the 7 PM recheck:
       // an already-reached valid floor releases now. A floor that arrived
       // while queued reaches this point only at the recheck.
       if (storedFloorValid(recommendation, signal)) {
@@ -228,7 +228,7 @@ function createTp3RecommendationService({ db, mail }) {
     const recheck = allowQueue ? postingWindowRecheck(now) : null;
     if (recheck) {
       return db.setTp3RecommendationStatus(recommendation.id, 'queued',
-        'Queued for the 6:00 PM New York posting-window recheck.', recheck.toISOString(), now);
+        'Queued for the 7:00 PM New York posting-window recheck.', recheck.toISOString(), now);
     }
     return releaseReady(recommendation, now, 'no_replacement');
   }
@@ -261,7 +261,7 @@ function createTp3RecommendationService({ db, mail }) {
       recommendation = db.recordTp2Floor(recommendation.id, validFloor.price, validFloor.time, now);
       // Held means the replacement is already known, so the floor wins
       // over the stored next-cycle time. Queued deliberately stays queued
-      // until its 6 PM recheck. Ready/cancelled are deduped unchanged.
+      // until its 7 PM recheck. Ready/cancelled are deduped unchanged.
       if (recommendation.status === 'held') return releaseReady(recommendation, now, 'tp2_floor');
     }
     return recommendation;

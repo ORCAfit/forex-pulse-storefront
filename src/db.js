@@ -89,7 +89,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_course_orders_token ON course_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_course_orders_session ON course_orders(stripe_session_id);
   -- Leads left by visitors through Ask Forex Pulse: an email address
-  -- or a Telegram handle, from someone with a question about the 5 PM
+  -- or a Telegram handle, from someone with a question about the 6 PM
   -- signal update or because the assistant could not answer. Owner-only
   -- — never shown publicly, never used
   -- for anything except the owner getting back to that visitor.
@@ -319,7 +319,7 @@ db.exec(`
   -- three-target signal. (Buyer email rows in the table below are
   -- legacy: since 2026-12-21 a release creates and sends no customer
   -- email — only the private Owner email rows further down.) The
-  -- control row can be queued for the 5 PM posting-window recheck,
+  -- control row can be queued for the 6 PM posting-window recheck,
   -- held because a same-pair replacement exists, ready (released), or
   -- cancelled when a manual close supersedes it. It never closes the
   -- signal itself.

@@ -408,7 +408,7 @@ async function getSubscriptionPriceId() {
     subscriptionPriceIdPromise = (async () => {
       const product = await stripe.products.create({
         name: '4xPulse Monthly Subscription',
-        description: 'Every D1 signal, unlocked. Signals post Sunday–Thursday at 5 PM New York time.',
+        description: 'Every D1 signal, unlocked. Signals post Sunday–Thursday at 6 PM New York time.',
       });
       const price = await stripe.prices.create({
         product: product.id,
@@ -500,7 +500,7 @@ app.post('/api/agent/chat', (req, res) => {
 
 // Lead capture form (in the assistant panel): a visitor leaves an email
 // address or a Telegram handle so the owner can get back to them about
-// the 5 PM signal or an unanswered question. Stored for the Owner view
+// the 6 PM signal or an unanswered question. Stored for the Owner view
 // only — never shown publicly, never used for anything else. No signal
 // is ever promised here.
 const leadHits = new Map(); // ip -> [timestamps]
@@ -1156,7 +1156,7 @@ app.post('/owner/signals', auth.requireOwner, (req, res) => {
   const err = validSignalInput(direction, pair, entry, take_profit, stop_loss);
   if (err) return res.redirect(`/owner?error=${encodeURIComponent(err)}`);
   const signal = db.createSignal({ pair, direction, entry: Number(entry), takeProfit: Number(take_profit), stopLoss: Number(stop_loss) });
-  // 5 PM notice to Telegram + Discord (direction-free; see src/notify.js),
+  // 6 PM notice to Telegram + Discord (direction-free; see src/notify.js),
   // plus the unlocked email to every active monthly subscriber.
   // Fire and forget — a notice failure must never block posting the signal.
   announceNewSignal(signal);
@@ -1463,5 +1463,5 @@ app.listen(PORT, () => {
   console.log(`Email: ${mail.smtpConfigured() ? 'SMTP configured' : 'NOT configured — buyer emails will show as manual-send in Orders'}`);
   console.log(`Five Nine Entry drafts: ${fiveNine.ingestConfigured() ? 'ingest configured' : 'NOT configured (FIVE_NINE_ENTRY_INGEST_KEY missing or too short) — endpoint disabled'}`);
   const noticeCfg = notify.configured();
-  console.log(`5 PM notices: Telegram ${noticeCfg.telegram ? 'configured' : 'NOT configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHANNEL_ID missing)'}; Discord ${noticeCfg.discord ? 'configured' : 'NOT configured (DISCORD_WEBHOOK_URL missing)'}`);
+  console.log(`6 PM notices: Telegram ${noticeCfg.telegram ? 'configured' : 'NOT configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHANNEL_ID missing)'}; Discord ${noticeCfg.discord ? 'configured' : 'NOT configured (DISCORD_WEBHOOK_URL missing)'}`);
 });

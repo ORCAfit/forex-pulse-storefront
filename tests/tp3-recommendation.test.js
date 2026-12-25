@@ -48,13 +48,13 @@ test('newer same-pair open signal holds', async () => {
   assert.equal((await svc.handleSignal(s.id,outside)).status,'held');
 });
 test('posting window recheck: no replacement sends, replacement holds; DST', async () => {
-  const winter=new Date('2026-12-16T22:30:00Z'); // Wed 5:30 PM EST
-  assert.equal(postingWindowRecheck(winter).toISOString(),'2026-12-16T23:00:00.000Z');
-  assert.equal(postingWindowRecheck(new Date('2026-07-15T21:30:00Z')).toISOString(),'2026-07-15T22:00:00.000Z');
+  const winter=new Date('2026-12-16T23:30:00Z'); // Wed 6:30 PM EST
+  assert.equal(postingWindowRecheck(winter).toISOString(),'2026-12-17T00:00:00.000Z');
+  assert.equal(postingWindowRecheck(new Date('2026-07-15T22:30:00Z')).toISOString(),'2026-07-15T23:00:00.000Z');
   const s=signal('USD/CAD'); order(s); const r=await svc.handleSignal(s.id,winter); assert.equal(r.status,'queued');
-  await svc.processDue(new Date('2026-12-16T23:00:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'ready');
+  await svc.processDue(new Date('2026-12-17T00:00:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'ready');
   const a=signal('CHF/JPY'); order(a); const q=await svc.handleSignal(a.id,winter); draft('CHFJPY');
-  await svc.processDue(new Date('2026-12-16T23:01:00Z')); assert.equal(db.getTp3Recommendation(q.id).status,'held');
+  await svc.processDue(new Date('2026-12-17T00:01:00Z')); assert.equal(db.getTp3Recommendation(q.id).status,'held');
 });
 test('no SMTP state creates a buyer row: release never creates or sends customer email', async () => {
   for (const b of [{sent:false,reason:'not_configured'},{sent:false,reason:'send_failed',error:'mock'},{sent:true}]) {
@@ -92,13 +92,13 @@ test('manual close supersedes a held recommendation', async () => {
 });
 
 test('held auto-releases next D1 cycle without Owner, restart-safe stored time', async () => {
-  assert.equal(nextCycleRelease(new Date('2026-12-16T23:00:00Z')).toISOString(),'2026-12-17T22:00:00.000Z');
-  assert.equal(nextCycleRelease(new Date('2026-12-17T23:00:00Z')).toISOString(),'2026-12-20T22:00:00.000Z');
+  assert.equal(nextCycleRelease(new Date('2026-12-16T23:00:00Z')).toISOString(),'2026-12-17T23:00:00.000Z');
+  assert.equal(nextCycleRelease(new Date('2026-12-17T23:00:00Z')).toISOString(),'2026-12-20T23:00:00.000Z');
   const s=signal('USD/JPY'); order(s); draft('USDJPY');
   const r=await svc.handleSignal(s.id,new Date('2026-12-16T23:00:00Z'));
-  assert.equal(r.status,'held'); assert.equal(r.recheck_at,'2026-12-17T22:00:00.000Z');
-  await svc.processDue(new Date('2026-12-17T21:59:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'held');
-  await svc.processDue(new Date('2026-12-17T22:00:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'ready');
+  assert.equal(r.status,'held'); assert.equal(r.recheck_at,'2026-12-17T23:00:00.000Z');
+  await svc.processDue(new Date('2026-12-17T22:59:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'held');
+  await svc.processDue(new Date('2026-12-17T23:00:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'ready');
 });
 
 // Synthetic unique pairs below keep replacement state isolated in the
@@ -135,7 +135,7 @@ test('validateRecord TP2 floor: strict all-or-none, armed sides, gap, bogus fiel
 test('BUY and SELL held floors release before next cycle, no customer email, retry dedupes', async () => {
   const buy=heldSignal('FLA/AAA'); order(buy); order(buy,false);
   let r=await svc.handleSignal(buy.id,outside); assert.equal(r.status,'held');
-  assert.equal(r.recheck_at,'2026-12-17T22:00:00.000Z');
+  assert.equal(r.recheck_at,'2026-12-17T23:00:00.000Z');
   const before=sent.length;
   r=await svc.handleSignal(buy.id,new Date('2026-12-17T10:00:00Z'),floorAt(101.6));
   assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor');
@@ -179,24 +179,24 @@ test('TP3 at or before TP2: floor invalid, no immediate send, next-cycle fallbac
   }
 });
 
-test('queued floor never sends early; 6 PM recheck releases with replacement, normal send without', async () => {
-  const winter=new Date('2026-12-16T22:30:00Z'); // Wed 5:30 PM EST
+test('queued floor never sends early; 7 PM recheck releases with replacement, normal send without', async () => {
+  const winter=new Date('2026-12-16T23:30:00Z'); // Wed 6:30 PM EST
   const s=signal('FLH/HHH',{tp3Price:102.4}); order(s);
   let r=await svc.handleSignal(s.id,winter); assert.equal(r.status,'queued');
   const before=sent.length;
-  r=await svc.handleSignal(s.id,new Date('2026-12-16T22:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
+  r=await svc.handleSignal(s.id,new Date('2026-12-16T23:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
   assert.equal(r.status,'queued'); assert.equal(r.tp2_floor_reached,1); assert.equal(sent.length,before);
   assert.equal(svc.acknowledgement(r),'tp3_queued');
   draft('FLHHHH'); // replacement appears before recheck
-  await svc.processDue(new Date('2026-12-16T22:59:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'queued');
-  await svc.processDue(new Date('2026-12-16T23:00:00Z'));
+  await svc.processDue(new Date('2026-12-16T23:59:00Z')); assert.equal(db.getTp3Recommendation(r.id).status,'queued');
+  await svc.processDue(new Date('2026-12-17T00:00:00Z'));
   r=db.getTp3Recommendation(r.id); assert.equal(r.status,'ready'); assert.equal(r.release_reason,'tp2_floor');
 
   const a=signal('FLI/III',{tp3Price:102.4}); order(a);
   let q=await svc.handleSignal(a.id,winter);
-  q=await svc.handleSignal(a.id,new Date('2026-12-16T22:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
+  q=await svc.handleSignal(a.id,new Date('2026-12-16T23:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
   assert.equal(q.status,'queued');
-  await svc.processDue(new Date('2026-12-16T23:00:00Z'));
+  await svc.processDue(new Date('2026-12-17T00:00:00Z'));
   q=db.getTp3Recommendation(q.id); assert.equal(q.status,'ready'); assert.equal(q.release_reason,'no_replacement');
 });
 
@@ -204,27 +204,27 @@ test('no replacement and other-pair draft keep existing immediate send; DST next
   draft('FLKKKK'); const s=signal('FLJ/JJJ',{tp3Price:102.4}); order(s);
   const r=await svc.handleSignal(s.id,outside);
   assert.equal(r.status,'ready'); assert.equal(r.release_reason,'no_replacement');
-  // Spring forward 2026: Sat Mar 7 11:30 PM EST -> Sun Mar 8 5 PM EDT
+  // Spring forward 2026: Sat Mar 7 11:30 PM EST -> Sun Mar 8 6 PM EDT
   // (a +24h probe would skip Sunday); fall: Thu Oct 29 6 PM EDT hold ->
-  // Sun Nov 1 5 PM EST.
-  assert.equal(nextCycleRelease(new Date('2026-03-08T04:30:00Z')).toISOString(),'2026-03-08T21:00:00.000Z');
-  assert.equal(nextCycleRelease(new Date('2026-10-29T22:00:00Z')).toISOString(),'2026-11-01T22:00:00.000Z');
-  assert.equal(nextCycleRelease(new Date('2026-07-15T22:30:00Z')).toISOString(),'2026-07-16T21:00:00.000Z');
+  // Sun Nov 1 6 PM EST.
+  assert.equal(nextCycleRelease(new Date('2026-03-08T04:30:00Z')).toISOString(),'2026-03-08T22:00:00.000Z');
+  assert.equal(nextCycleRelease(new Date('2026-10-29T22:00:00Z')).toISOString(),'2026-11-01T23:00:00.000Z');
+  assert.equal(nextCycleRelease(new Date('2026-07-15T22:30:00Z')).toISOString(),'2026-07-16T22:00:00.000Z');
 });
 
 test('stored floor/hold survive a fresh process; floor release creates no customer email in any SMTP state', async () => {
   const s=signal('FLL/LLL',{tp3Price:102.4}); order(s);
-  let r=await svc.handleSignal(s.id,new Date('2026-12-16T22:30:00Z'));
-  r=await svc.handleSignal(s.id,new Date('2026-12-16T22:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
+  let r=await svc.handleSignal(s.id,new Date('2026-12-16T23:30:00Z'));
+  r=await svc.handleSignal(s.id,new Date('2026-12-16T23:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
   const {execFileSync}=require('child_process');
   const out=execFileSync(process.execPath,['-e',
     `const db=require(${JSON.stringify(path.join(__dirname,'..','src','db'))});console.log(JSON.stringify(db.getTp3Recommendation(${r.id})))`],
     {env:process.env,encoding:'utf8'});
   const stored=JSON.parse(out); assert.equal(stored.status,'queued');
   assert.equal(stored.tp2_floor_reached,1); assert.equal(stored.tp2_floor_price,101.5);
-  assert.equal(stored.recheck_at,'2026-12-16T23:00:00.000Z');
+  assert.equal(stored.recheck_at,'2026-12-17T00:00:00.000Z');
   draft('FLLLLL');
-  await createTp3RecommendationService({db,mail}).processDue(new Date('2026-12-16T23:00:00Z'));
+  await createTp3RecommendationService({db,mail}).processDue(new Date('2026-12-17T00:00:00Z'));
   assert.equal(db.getTp3Recommendation(r.id).release_reason,'tp2_floor');
 
   // With email not configured, a floor release still records and
@@ -247,10 +247,10 @@ test('manual close supersedes queued/held floor state; closed and cancelled neve
   r=await svc.handleSignal(h.id,new Date('2026-12-17T10:00:00Z'),floorAt(101.6));
   assert.equal(r.status,'cancelled'); assert.equal(sent.length,before);
   const q=signal('FLO/OOO',{tp3Price:102.4}); order(q);
-  let qr=await svc.handleSignal(q.id,new Date('2026-12-16T22:30:00Z'));
-  qr=await svc.handleSignal(q.id,new Date('2026-12-16T22:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
+  let qr=await svc.handleSignal(q.id,new Date('2026-12-16T23:30:00Z'));
+  qr=await svc.handleSignal(q.id,new Date('2026-12-16T23:45:00Z'),floorAt(101.5,'2026.12.16 17:45:00'));
   db.setSignalStatus(q.id,'won'); svc.cancelForManualClose(q.id,outside);
-  await svc.processDue(new Date('2026-12-16T23:00:00Z'));
+  await svc.processDue(new Date('2026-12-17T00:00:00Z'));
   assert.equal(db.getTp3Recommendation(qr.id).status,'cancelled'); assert.equal(sent.length,before);
   assert.equal(db.getSignal(q.id).status,'won'); // only the manual mark
 });
@@ -283,6 +283,6 @@ test('combined first TP3+floor, legacy floor, and acknowledgement values stay ex
   assert.equal(svc.acknowledgement(r),'tp3_released');
   assert.equal(await svc.handleSignal(signal('FLS/SSS',{legacy:true}).id,outside,floorAt(1)),null);
   const q=signal('FLT/TTT',{tp3Price:102.4}); order(q);
-  const qr=await svc.handleSignal(q.id,new Date('2026-12-16T22:30:00Z'),floorAt(101.5,'2026.12.16 17:30:00'));
+  const qr=await svc.handleSignal(q.id,new Date('2026-12-16T23:30:00Z'),floorAt(101.5,'2026.12.16 17:30:00'));
   assert.equal(qr.status,'queued'); assert.equal(qr.tp2_floor_reached,1); // never early
 });

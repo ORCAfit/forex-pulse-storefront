@@ -2,7 +2,7 @@
 /**
  * Store health — the Owner view's "is the shop working?" check.
  *
- * Three checks, each OK or "needs attention", plus the 5 PM notice
+ * Three checks, each OK or "needs attention", plus the 6 PM notice
  * channels from src/notify.js:
  *   1. Stripe checkout — the secret key is set AND the Stripe API
  *      answers (a live ping, cached 5 minutes so the Owner page stays
@@ -124,10 +124,10 @@ function checkNotices(notify, db) {
   const last = notify.lastNoticeResult();
   const detail = [];
   detail.push(cfg.telegram
-    ? 'Telegram: bot token and channel are set — 5 PM notices will post.'
+    ? 'Telegram: bot token and channel are set — 6 PM notices will post.'
     : 'Telegram: not configured — set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID in Render (and add the bot as a channel admin) or no notice will post there.');
   detail.push(cfg.discord
-    ? 'Discord: webhook is set — 5 PM notices will post.'
+    ? 'Discord: webhook is set — 6 PM notices will post.'
     : 'Discord: not configured — set DISCORD_WEBHOOK_URL in Render or no notice will post there.');
   try {
     const subs = db.countActiveAlertSubscribers();
@@ -140,7 +140,7 @@ function checkNotices(notify, db) {
     }
   }
   const status = cfg.telegram && cfg.discord ? 'ok' : 'warning';
-  return { id: 'notices', label: '5 PM signal notices (Telegram / Discord)', status, detail: detail.join(' ') };
+  return { id: 'notices', label: '6 PM signal notices (Telegram / Discord)', status, detail: detail.join(' ') };
 }
 
 function checkDbBackup(db) {

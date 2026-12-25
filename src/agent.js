@@ -39,7 +39,7 @@ function rateLimited(ip) {
 
 const LOCKED_REPLY = 'I can\'t show that — a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20. After payment through secure Stripe Checkout the signal unlocks automatically and the details are emailed to you. The Forex Signals section on this page shows which pairs have a signal available today.';
 const OWNER_REPLY = 'I can\'t help with owner access, passcodes or account keys. If you are the owner, use the Owner link at the bottom of this page.';
-const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community. If you\'d like our team to get back to you shortly — for example if you have a question about the 5 PM signal update — just leave your email address or Telegram handle here.';
+const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community. If you\'d like our team to get back to you shortly — for example if you have a question about the 6 PM signal update — just leave your email address or Telegram handle here.';
 const LEAD_ASK_REPLY = 'Sure — type your email address or Telegram handle here (for example @yourname) and I\'ll pass it to our team, who will get back to you shortly. Your contact is only used for that reply — it is never shared. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
 const LEAD_SAVED_REPLY = 'Thanks — I\'ve passed that to our team, who will get back to you shortly. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
 
@@ -81,7 +81,7 @@ const TOPICS = [
   {
     id: 'what-is-d1',
     keys: ['what is a d1', 'what is d1', 'what is a signal', 'how do signals work', 'what are signals', 'd1 signal', 'daily signal', 'what does d1 mean'],
-    reply: 'A D1 signal is one signal per pair, posted for purchase once a day, Sunday through Thursday at 5:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on the H4, H1, M30 and M15 timeframes must be made in the D1 signal trend. When a pair flashes with a NEW badge, that is a new signal for that pair, available for purchase. The direction and levels stay locked until the signal is bought for $20.',
+    reply: 'A D1 signal is one signal per pair, posted for purchase once a day, Sunday through Thursday at 6:00 PM New York time. It gives a direction, an entry price, a take profit and a stop loss, and all entries on the H4, H1, M30 and M15 timeframes must be made in the D1 signal trend. When a pair flashes with a NEW badge, that is a new signal for that pair, available for purchase. The direction and levels stay locked until the signal is bought for $20.',
   },
   {
     id: 'signal-price',
@@ -93,7 +93,7 @@ const TOPICS = [
     keys: ['subscription', 'subscribe', 'monthly plan', 'monthly subscription', 'all signals included', 'unlimited signals', 'monthly'],
     // Facts only from the owner-approved subscription card copy
     // (2026-12-20) — nothing beyond it.
-    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. Signals post Sunday through Thursday at 5:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
+    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. Signals post Sunday through Thursday at 6:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
   },
   {
     id: 'buy-unlock',
@@ -102,8 +102,8 @@ const TOPICS = [
   },
   {
     id: 'when-posted',
-    keys: ['when are signals posted', 'what time are signals', 'when is the signal', 'signal time', '5 pm', '5pm', 'posted today', 'new signal today', 'when do signals come out'],
-    reply: 'Signals are posted Sunday through Thursday at 5:00 PM New York time. A pair with a new signal today flashes with a NEW badge on this page — that flashing badge means a new signal is available for purchase — and the signal stays available until it is closed. There are no signals on Friday or Saturday. Want to be told when a new signal posts? Leave your email address or Telegram handle here and our team will get back to you shortly.',
+    keys: ['when are signals posted', 'what time are signals', 'when is the signal', 'signal time', '5 pm', '5pm', '6 pm', '6pm', 'posted today', 'new signal today', 'when do signals come out'],
+    reply: 'Signals are posted Sunday through Thursday at 6:00 PM New York time. A pair with a new signal today flashes with a NEW badge on this page — that flashing badge means a new signal is available for purchase — and the signal stays available until it is closed. There are no signals on Friday or Saturday. Want to be told when a new signal posts? Leave your email address or Telegram handle here and our team will get back to you shortly.',
   },
   {
     id: 'which-pairs',
@@ -153,7 +153,7 @@ const TOPICS = [
   {
     id: 'community',
     keys: ['telegram', 'discord', 'community', 'join', 'chat with', 'group'],
-    reply: 'The community home is Telegram — the "Forex Pulse Signals" channel is the main one, where the daily 5 PM signals are posted. Discord is the second home — the "Forex Pulse" server. Ask in either place if you want to talk to other traders.',
+    reply: 'The community home is Telegram — the "Forex Pulse Signals" channel is the main one, where the daily 6 PM signals are posted. Discord is the second home — the "Forex Pulse" server. Ask in either place if you want to talk to other traders.',
   },
   {
     id: 'risk',
@@ -163,7 +163,7 @@ const TOPICS = [
   {
     id: 'about',
     keys: ['what is forex pulse', 'about forex pulse', 'who are you', 'who runs this', 'what is this site', 'what do you do'],
-    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 5 PM New York time, and two original MT4 indicators (FLR $149, FBPI $199, bundle $299). I\'m the assistant on this page — ask me about the signals, the indicators, or how buying works.',
+    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 6 PM New York time, and two original MT4 indicators (FLR $149, FBPI $199, bundle $299). I\'m the assistant on this page — ask me about the signals, the indicators, or how buying works.',
   },
 ];
 
@@ -332,7 +332,7 @@ function isOwnerProbe(msg) {
 
 // --- Lead capture ---------------------------------------------------------
 // A visitor leaves an email address or a Telegram handle in the chat so
-// the owner can get back to them (5 PM signal, or a question the
+// the owner can get back to them (6 PM signal, or a question the
 // assistant could not answer). Detection runs on the RAW message, before
 // normalize() strips "@" and punctuation. Nothing is ever promised: the
 // saved reply repeats that no signal is promised and locked details stay
@@ -341,7 +341,7 @@ const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const TELEGRAM_HANDLE_RE = /@([A-Za-z0-9_]{5,32})/;
 
 // Visitor asks to be told about the signal / to leave contact details.
-const LEAD_INTENT_RE = /\b(notify me|let me know|keep me (posted|updated|informed)|sign me up|i want (the )?(5 ?pm )?signal|leave my (email|telegram)|my (email|telegram) is|contact me about|get in touch about|tell me when (a new )?signal|send me (the )?signal)\b/;
+const LEAD_INTENT_RE = /\b(notify me|let me know|keep me (posted|updated|informed)|sign me up|i want (the )?([56] ?pm )?signal|leave my (email|telegram)|my (email|telegram) is|contact me about|get in touch about|tell me when (a new )?signal|send me (the )?signal)\b/;
 
 function extractLeadContact(rawText) {
   const text = String(rawText || '');
@@ -357,7 +357,7 @@ function extractLeadContact(rawText) {
 }
 
 function leadReason(msg) {
-  return (/\bsignal\b/.test(msg) || /\b5 ?pm\b/.test(msg)) ? 'signal_5pm' : 'other';
+  return (/\bsignal\b/.test(msg) || /\b[56] ?pm\b/.test(msg)) ? 'signal_5pm' : 'other';
 }
 
 // Keys match as whole words/phrases, not substrings: "hi" must not match
