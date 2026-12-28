@@ -683,6 +683,7 @@ function bridgeSection(avail) {
   <p class="dash-sub"><b>The original bridge that works outside MetaTrader.</b></p>
   <p>Your trading desk does not have to live inside the terminal. The 4xPulse MT4 Bridge is a full desk in your browser — sessions, news countdowns, world clocks, 23 markets — that sends real orders into your MT4: BUY, SELL, CLOSE, with your entry, your stop, and up to three take-profit targets, lots split across the targets for you. An entry away from the market becomes a pending order at your exact price. Run it through your own small server, or with no server at all. No cloud account. No middleman. Your machine, your broker, your call.</p>
   <p>It works directly with the rest of 4xPulse. The day's D1 signal hands you the entry, the stop and the targets — load those levels into the Bridge and send them into your MT4 exactly as given. Working the 20 Pip Challenge? The built-in 20-Pip Target sets your size, your stop and your target for the day's trade. And subscribers get the Bridge free with the membership — every D1 signal that lands can go straight through it.</p>
+  <p><b>Auto Entry — members only.</b> Members receive the signal straight into their Bridge automatically, where it waits for their decision — it never trades on its own. Press Release and the signal is released to your MT4 as the trade, at the signal's entry, stop and targets. Press Discard and nothing happens. The call is always yours.</p>
   <img class="ind-shot" src="/bridge-dashboard.png" alt="4xPulse MT4 Bridge dashboard — sessions, world clocks, markets and the Send Order panel (partial view, blocked for IP security)" loading="lazy">
   <ul class="ind-list">
     <li>BUY, SELL, CLOSE from any browser — the order lands in MT4 in about a second</li>
@@ -708,6 +709,7 @@ function bridgeSection(avail) {
       <h3>With membership — free</h3>
       <p class="ind-price">$199/mo <span class="ind-per">in the monthly subscription</span></p>
       <p>Every D1 signal, plus the Bridge, licensed while your membership runs, renewed monthly.</p>
+      <p>Auto Entry included — members only. The signal arrives in your Bridge automatically and waits for your Release or Discard.</p>
       <p><a class="btn btn-gold" href="#subscribe">Free with membership</a></p>
     </article>
   </div>
