@@ -156,14 +156,19 @@ async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calcu
 // link (which unlocks every signal on the site while the subscription
 // is active), the free Profit Calculator link when this email earns the
 // grant (the caller decides — once per email ever, shared with the
-// first-$20-signal rule), and the manage/cancel link (Stripe's hosted
-// customer portal, through this site's redirect). Same SMTP behaviour
-// as every other send here.
-function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl }) {
+// first-$20-signal rule), the Bridge package download link (included
+// with the membership, owner order 2026-12-28), and the manage/cancel
+// link (Stripe's hosted customer portal, through this site's
+// redirect). Same SMTP behaviour as every other send here.
+function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl }) {
   const bonus = calculatorUrl ? `
       <h3 style="color:#b8860b">Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
       <p>Your subscription includes the Forex Pulse Profit Calculator free — a $49 value, the same bonus a first $20 signal purchase earns. Download it here: <a href="${calculatorUrl}">${calculatorUrl}</a></p>
       <p style="color:#666;font-size:13px">The calculator is a demonstration projection tool — it shows what compounding could look like at the inputs you choose. It is not a promise of results.</p>` : '';
+  const bridge = bridgeUrl ? `
+      <h3 style="color:#b8860b">Included with your membership: the 4xPulse MT4 Bridge</h3>
+      <p>The 4xPulse MT4 Bridge is free with your subscription while it is active. Download the package here: <a href="${bridgeUrl}">${bridgeUrl}</a></p>
+      <p>Your account-locked robot file (.ex4) is compiled for your own MT4 account numbers and emailed to you — reply to this email with your account number.</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your subscription is active</h2>
@@ -171,17 +176,18 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       <p>Signals post Sunday–Thursday at 6 PM New York time and each new one is emailed to you unlocked — no $20 per signal, no checkout each day.</p>
       <p><b>Your personal subscriber link</b> (keep it private — anyone with it sees your unlocked signals):<br><a href="${subscriberLink}">${subscriberLink}</a><br>Open it once and this device will show every signal unlocked while your subscription is active.</p>
       ${bonus}
+      ${bridge}
       <p>Manage or cancel your subscription any time here: <a href="${manageUrl}">${manageUrl}</a></p>
       <p style="color:#666;font-size:13px">Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk.</p>
       <p>— Forex Pulse</p>
     </div>`;
 }
 
-async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl }) {
+async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl, bridgeUrl }) {
   return sendMailWithFallback({
     to: buyerEmail,
     subject: 'Forex Pulse — your 4xPulse Monthly Subscription is active',
-    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl }),
+    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl }),
   });
 }
 

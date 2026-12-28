@@ -14,6 +14,12 @@
  * - Access: active while the Stripe subscription is active, or
  *   cancelled but still inside the paid period — access runs to the
  *   end of the month paid for, then stops (db.subscriberHasAccess).
+ * - The 4xPulse MT4 Bridge is included with the membership (owner
+ *   order 2026-12-28): the same personal token opens the Bridge
+ *   package download at /bridge/:token and the Tech Support answers,
+ *   re-checked against this same access rule on every hit (routes in
+ *   server.js). The member's account-locked robot file is compiled
+ *   per member and emailed — never served by a route.
  * - The free Profit Calculator goes to a subscriber only if that email
  *   has never had it: no paid $20 signal order ever (a first signal
  *   purchase already carried the bonus) and no earlier subscription
@@ -47,9 +53,11 @@ function createSubscriptionService({ db, mail }) {
   const subscriberLink = (sub) => `${BASE_URL}/s/${sub.access_token}`;
   const manageLink = (sub) => `${BASE_URL}/subscription/manage/${sub.access_token}`;
   const calculatorLink = (sub) => `${BASE_URL}/calculator/${sub.access_token}`;
+  const bridgeLink = (sub) => `${BASE_URL}/bridge/${sub.access_token}`;
 
   // The welcome email: personal link + (when granted) the calculator
-  // link + the manage/cancel link. Sent once at activation; a repeat
+  // link + the Bridge download link + the manage/cancel link. Sent
+  // once at activation; a repeat
   // activation (webhook retry, success-page replay) never resends it.
   // The Owner "Resend link" control passes force: true. The outcome is
   // recorded on the subscriber row either way.
@@ -60,6 +68,7 @@ function createSubscriptionService({ db, mail }) {
       buyerEmail: subscriber.email,
       subscriberLink: subscriberLink(subscriber),
       calculatorUrl: subscriber.calculator_granted ? calculatorLink(subscriber) : null,
+      bridgeUrl: bridgeLink(subscriber),
       manageUrl: manageLink(subscriber),
     });
     if (result.sent) return db.setSubscriberWelcomeEmailStatus(subscriber.id, 'sent');
@@ -193,7 +202,7 @@ function createSubscriptionService({ db, mail }) {
   // src/tp3-recommendation.js and never calls into this module.
 
   return {
-    subscriberLink, manageLink, calculatorLink,
+    subscriberLink, manageLink, calculatorLink, bridgeLink,
     sendWelcome, activateFromCheckout,
     handleSubscriptionUpdated, handleSubscriptionDeleted, handleInvoicePaymentFailed,
     deliverSignalToSubscribers,

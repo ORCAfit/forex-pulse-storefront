@@ -1364,6 +1364,30 @@ function indicatorDownloadPage({ order }) {
 </section>`);
 }
 
+// Member Bridge download page (owner order 2026-12-28): the Bridge is
+// free with the $199/month membership, so the page an active
+// subscriber's personal token opens lists the one Bridge package and
+// its contents. The robot file is NOT in the package — it is compiled
+// for the member's own MT4 account numbers and emailed (that standing
+// line is the last of the package contents below).
+function memberBridgeDownloadPage({ subscriber }) {
+  if (!subscriber) {
+    return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match an active 4xPulse Monthly Subscription. If you are a subscriber, check your welcome email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
+  }
+  const product = indicators.PRODUCTS.bridge;
+  const pkg = indicators.packageContents(product)[0];
+  const items = pkg.items.map((it) => `<li>${esc(it)}</li>`).join('');
+  return layout('Your 4xPulse MT4 Bridge download', `<section class="card narrow">
+  <h2>Your 4xPulse MT4 Bridge download</h2>
+  <p><b>${esc(product.name)}</b> — included with your 4xPulse Monthly Subscription while it is active.</p>
+  <p><b><a href="/bridge/${esc(subscriber.access_token)}/download">${esc(pkg.filename)}</a></b></p>
+  <ul>${items}</ul>
+  <p class="fine">Full steps are in the Customer install guide (PDF) inside the package.</p>
+  <p class="fine">Copyright (C) 2026 DEUS. All rights reserved. Licensed for your own use only.</p>
+  <p><a href="/">← Back to Forex Pulse</a></p>
+</section>`);
+}
+
 function courseSuccessPage({ order, emailSent }) {
   if (!order) {
     return layout('Payment', `<section class="card narrow"><h2>Payment</h2><p>We could not confirm this payment. If you paid, the download email is on its way — otherwise please try again from the course card on the homepage.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
@@ -1404,4 +1428,4 @@ function courseDownloadPage({ order }) {
 </section>`);
 }
 
-module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc };
+module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc };

@@ -1118,6 +1118,51 @@ app.get('/course/:token/:file', (req, res) => {
   res.end(buf);
 });
 
+// --- member Bridge download (token-gated, subscription re-checked) -------
+// The Bridge is free with the $199/month membership (owner order
+// 2026-12-28), so an active subscriber's personal token — the same one
+// behind /s/:token — also opens the Bridge package download. No
+// purchase order is involved. Access is re-checked on every hit,
+// exactly like the course routes: a cancelled subscription keeps the
+// download only to the end of the paid period, then both routes
+// refuse. Only the Bridge zip is served, through the whitelist in
+// src/indicators.js — never a path from the request. A purchase token
+// (signal, indicator or course) is not a subscriber token and gains
+// nothing here, and a subscriber token opens no indicator or course
+// download (those routes check their own order tables only).
+function activeSubscriberForToken(token) {
+  const sub = db.getSubscriberByToken(token);
+  return sub && db.subscriberHasAccess(sub) ? sub : null;
+}
+
+// Durable download page for an active subscriber (also emailed to the
+// member in the subscription welcome email). Lists the Bridge package
+// and its contents.
+app.get('/bridge/:token', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) {
+    return res.status(404).send(views.memberBridgeDownloadPage({ subscriber: null }));
+  }
+  res.send(views.memberBridgeDownloadPage({ subscriber: sub }));
+});
+
+// Serve the Bridge zip package to an active subscriber. The filename
+// comes from src/indicators.js (PRODUCTS.bridge), never from the
+// request, so nothing else in downloads/ can be reached through here.
+app.get('/bridge/:token/download', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) {
+    return res.status(404).send('Download not found. If you are a subscriber, check your welcome email for the correct link.');
+  }
+  const fullPath = indicators.downloadPath('bridge');
+  if (!fullPath) {
+    return res.status(404).send('This download is not available yet. Please contact Forex Pulse — your subscription is recorded and the file will be sent to you.');
+  }
+  res.download(fullPath, indicators.PRODUCTS.bridge.file, (err) => {
+    if (err && !res.headersSent) res.status(404).send('Download not available. Please try again or contact Forex Pulse.');
+  });
+});
+
 // --- first-purchase bonus download (Forex Pulse Profit Calculator) -------
 // Token-gated like the indicator downloads: the token is the paid signal
 // order's access_token, and the first-purchase rule is re-checked here
