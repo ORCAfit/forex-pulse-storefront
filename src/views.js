@@ -1229,7 +1229,12 @@ ${tp3RecommendationsSection(tp3Recommendations, tp3RecommendationOwnerEmails)}
 
 <section class="card">
   <h2>Indicator orders</h2>
-  ${(indicatorOrders || []).length ? `<table class="tbl"><thead><tr><th>Order</th><th>Product</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Download email</th><th>Placed</th><th></th></tr></thead><tbody>${(indicatorOrders || []).map(indicatorOrderRow).join('')}</tbody></table>` : '<p class="empty">No indicator orders yet.</p>'}
+  ${(indicatorOrders || []).filter((o) => o.product !== 'bridge').length ? `<table class="tbl"><thead><tr><th>Order</th><th>Product</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Download email</th><th>Placed</th><th></th></tr></thead><tbody>${(indicatorOrders || []).filter((o) => o.product !== 'bridge').map(indicatorOrderRow).join('')}</tbody></table>` : '<p class="empty">No indicator orders yet.</p>'}
+</section>
+
+<section class="card">
+  <h2>Bridge orders</h2>
+  ${(indicatorOrders || []).filter((o) => o.product === 'bridge').length ? `<table class="tbl"><thead><tr><th>Order</th><th>Product</th><th>Buyer</th><th>Status</th><th>Amount</th><th>Download email</th><th>Placed</th><th></th></tr></thead><tbody>${(indicatorOrders || []).filter((o) => o.product === 'bridge').map(indicatorOrderRow).join('')}</tbody></table>` : '<p class="empty">No Bridge orders yet.</p>'}
 </section>
 
 <section class="card">
