@@ -39,7 +39,7 @@ function rateLimited(ip) {
 
 const LOCKED_REPLY = 'I can\'t show that — a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20. After payment through secure Stripe Checkout the signal unlocks automatically and the details are emailed to you. The Forex Signals section on this page shows which pairs have a signal available today.';
 const OWNER_REPLY = 'I can\'t help with owner access, passcodes or account keys. If you are the owner, use the Owner link at the bottom of this page.';
-const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators and Performance Log sections cover the signals, the indicators and the track record, or you can ask in the Telegram or Discord community. If you\'d like our team to get back to you shortly — for example if you have a question about the 6 PM signal update — just leave your email address or Telegram handle here.';
+const FALLBACK_REPLY = 'I don\'t have an answer for that here — I only know what is on this page. The Forex Signals, MT4 Indicators, 4xPulse MT4 Bridge and Performance Log sections cover the signals, the indicators, the Bridge and the track record, or you can ask in the Telegram or Discord community. If you\'d like our team to get back to you shortly — for example if you have a question about the 6 PM signal update — just leave your email address or Telegram handle here.';
 const LEAD_ASK_REPLY = 'Sure — type your email address or Telegram handle here (for example @yourname) and I\'ll pass it to our team, who will get back to you shortly. Your contact is only used for that reply — it is never shared. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
 const LEAD_SAVED_REPLY = 'Thanks — I\'ve passed that to our team, who will get back to you shortly. No signal is promised here: a signal\'s direction, entry, take profit and stop loss stay locked until it is bought for $20.';
 
@@ -50,6 +50,7 @@ const SUGGESTIONS = [
   'What is FLR?',
   'What is FBPI?',
   'What is the bundle?',
+  'What is the MT4 Bridge?',
   'Start the beginner tutorial',
   'Listen to the spoken tutorial',
   'Read the written steps',
@@ -93,7 +94,7 @@ const TOPICS = [
     keys: ['subscription', 'subscribe', 'monthly plan', 'monthly subscription', 'all signals included', 'unlimited signals', 'monthly'],
     // Facts only from the owner-approved subscription card copy
     // (2026-12-20) — nothing beyond it.
-    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. Signals post Sunday through Thursday at 6:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
+    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. The 4xPulse MT4 Bridge is included too, licensed while your membership runs. Signals post Sunday through Thursday at 6:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
   },
   {
     id: 'buy-unlock',
@@ -124,6 +125,16 @@ const TOPICS = [
     id: 'bundle',
     keys: ['bundle', 'both indicators', 'both together', 'save $49', 'save 49'],
     reply: 'The bundle is both indicators together — FLR and FBPI — for $299 one-time, which saves $49 compared with buying them separately ($149 + $199). One payment, both downloads, licensed for your own use only.',
+  },
+  {
+    id: 'bridge',
+    keys: ['bridge', 'mt4 bridge', '4xpulse bridge', 'trade bridge', 'browser desk', 'trade from my browser', 'trade from the browser', 'send orders', 'orders into mt4', 'execute the signal', 'execute a signal', 'place the signal', 'how do i trade the signal', 'how do i place the signal'],
+    reply: 'The 4xPulse MT4 Bridge is the original bridge that works outside MetaTrader — a full trading desk in your browser (sessions, news countdowns, world clocks, 23 markets) that sends real orders into your MT4: BUY, SELL, CLOSE, with your entry, your stop, and up to three take-profit targets, lots split across the targets for you. It works directly with the D1 signals: load the day\'s entry, stop and targets into the Bridge and send them into MT4 exactly as given. It also works with the 20 Pip Challenge through its built-in 20-Pip Target, which sets your size, stop and target. It runs through your own small server, or with no server at all. It is an execution tool, not a signal service and not financial advice — it places the orders you send; the decisions stay yours. You\'ll find it in the 4xPulse MT4 Bridge section on this page.',
+  },
+  {
+    id: 'bridge-price',
+    keys: ['how much is the bridge', 'bridge price', 'price of the bridge', 'how much does the bridge cost', 'cost of the bridge', '$499', '499 dollars', 'buy the bridge', 'get the bridge', 'bridge included', 'bridge with membership', 'bridge with the subscription'],
+    reply: 'The Bridge is $499 one-time at the founding price (list $699) — no subscription, no cloud, no middleman, you own it, and your robot never expires. Or it is included with the $199/month membership, licensed while your membership runs. After you buy, the package download is emailed to you and shown on the confirmation page. Your robot file is compiled for your own MT4 account numbers and emailed to you — reply to your receipt with your account number — and it starts on no one else\'s account. You need an MT4 account and a Windows computer or VPS to run the robot, and a full install guide is included.',
   },
   {
     id: 'indicators-general',
@@ -163,7 +174,7 @@ const TOPICS = [
   {
     id: 'about',
     keys: ['what is forex pulse', 'about forex pulse', 'who are you', 'who runs this', 'what is this site', 'what do you do'],
-    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 6 PM New York time, and two original MT4 indicators (FLR $149, FBPI $199, bundle $299). I\'m the assistant on this page — ask me about the signals, the indicators, or how buying works.',
+    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 6 PM New York time, two original MT4 indicators (FLR $149, FBPI $199, bundle $299), and the 4xPulse MT4 Bridge — a desk in your browser that sends orders into MT4, $499 one-time or included with the $199/month membership. I\'m the assistant on this page — ask me about the signals, the indicators, the Bridge, or how buying works.',
   },
 ];
 
@@ -403,7 +414,7 @@ function answer(message, ip, options) {
   }
   const text = String(message || '').slice(0, MAX_MESSAGE_LENGTH);
   const msg = normalize(text);
-  if (!msg) return { status: 200, reply: 'Ask me about the $20 D1 signals, the FLR and FBPI indicators, or how buying works.', contactIntent: false, unanswered: false, leadContact: null };
+  if (!msg) return { status: 200, reply: 'Ask me about the $20 D1 signals, the FLR and FBPI indicators, the MT4 Bridge, or how buying works.', contactIntent: false, unanswered: false, leadContact: null };
   if (isOwnerProbe(msg)) return { status: 200, reply: OWNER_REPLY, contactIntent: false, unanswered: false, leadContact: null };
   if (isLockedSignalProbe(msg)) return { status: 200, reply: LOCKED_REPLY, contactIntent: false, unanswered: false, leadContact: null };
   // Visitor left contact details in the chat — save as a lead, confirm,
