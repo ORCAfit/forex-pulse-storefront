@@ -71,6 +71,23 @@ const PRODUCTS = {
     // A bundle delivers both single-indicator zip packages.
     files: ['Forex_Level_Radar_Pro.zip', 'FBPI_Main_SingleFile.zip'],
   },
+  bridge: {
+    id: 'bridge',
+    name: '4xPulse MT4 Bridge',
+    code: 'BRIDGE-MT4-001',
+    priceCents: 49900,
+    priceLabel: '$499',
+    // The customer package: dashboard, server program, requirements and
+    // the install guide. The buyer's account-locked robot file (.ex4) is
+    // compiled per buyer and emailed separately — it is never in a zip.
+    file: '4xPulse_MT4_Bridge.zip',
+    contents: [
+      '4xPulse Trade Bridge dashboard — the browser desk (sessions, news, world clocks, 22 markets)',
+      'The bridge server program + requirements file',
+      'Customer install guide (PDF) — setup, the D1 Starter and the 20-Pip Target',
+      'Your account-locked robot file (.ex4) is compiled for your own MT4 account numbers and emailed to you after checkout — reply to your receipt with your account number',
+    ],
+  },
 };
 
 // The single-indicator products, in display order.

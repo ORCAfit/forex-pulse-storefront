@@ -670,12 +670,13 @@ function courseCard() {
 }
 
 
-// --- 4xPulse MT4 Bridge: announcement section (owner-approved copy,
-// 2026-12-27 draft; placed as an announcement at the owner's order
-// 2026-12-27 — the membership door is live, the Bridge buy button is
-// held until the final field proof is complete). Copy is verbatim
-// from the approved draft; do not reword.
-function bridgeSection() {
+// --- 4xPulse MT4 Bridge section (owner-approved copy, 2026-12-27
+// draft; announcement placed 2026-12-27, sales wiring added the same
+// night at the owner's order — the OWN IT door carries the standard
+// order form and turns live on its own when the package zip is
+// published in downloads/, like every other product on this page).
+// Copy is verbatim from the approved draft; do not reword.
+function bridgeSection(avail) {
   return `<section class="card" id="bridge">
   <h2>4xPulse MT4 Bridge</h2>
   <p class="dash-sub"><b>The original bridge that works outside MetaTrader.</b></p>
@@ -692,8 +693,13 @@ function bridgeSection() {
       <h3>Own it — $699</h3>
       <p class="ind-price">$499 <span class="ind-per">one-time · founding price</span></p>
       <p>One payment. No subscription. No cloud. No middleman. You own it. Your robot never expires.</p>
-      <p><button class="btn btn-gold" disabled>Get the Bridge — $499</button></p>
-      <p class="fine">Coming soon — sales open once the final field proof is complete.</p>
+      ${avail.bridge ? `<form class="indicator-order-form" data-product="bridge">
+        <input type="text" name="name" placeholder="Your name" required>
+        <input type="email" name="email" placeholder="Your email" required>
+        <button type="submit" class="btn btn-gold">Get the Bridge — $499</button>
+        <p class="form-hint">One-time purchase, founding price (list $699). You will be taken to secure Stripe Checkout. After payment, your package download is emailed to you and shown on the confirmation page. Your robot file is compiled for your own MT4 account numbers and emailed to you — reply to your receipt with your account number.</p>
+      </form>` : `<p><button class="btn btn-gold" disabled>Coming soon — $499</button></p>
+      <p class="fine">The download file for this product has not been published yet — check back soon.</p>`}
     </article>
     <article class="ind-card">
       <h3>With membership — included</h3>
@@ -797,7 +803,7 @@ ${tutorialSection()}
 
 ${indicatorsSection(indicatorAvailability || {})}
 
-${bridgeSection()}
+${bridgeSection(indicatorAvailability || {})}
 
 ${logSection(signals)}
 
