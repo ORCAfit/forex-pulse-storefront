@@ -177,6 +177,14 @@ module.exports = [
    {
     "q": "My signal is waiting — it says 'waiting for your decision'. Where do I approve it?",
     "a": "That is the bridge working as designed. A signal sent from MetaTrader (for example by your own EA) does not trade straight away: the bridge holds it, and it appears on the dashboard under PENDING SIGNALS — WAITING FOR YOUR DECISION, with its entry, stop loss and take profits shown. Press RELEASE and the robot trades it — its clock restarts at the moment you release, so a signal never goes stale while it waits. Press DISCARD and it is deleted, nothing trades. Signals you send from the dashboard itself (BUY / SELL / CLOSE PAIR) are not held — there, you are already the one pressing send. If the pending list stays empty while your EA says it sent, the dashboard page is probably the old one: reload it (Ctrl+R)."
+   },
+   {
+    "q": "How do I set the lot size for a trade?",
+    "a": "It depends on how the signal reaches your Bridge. Sending from the dashboard: type the size in the LOTS box in the send panel before you press send - the dashboard remembers the last size you used, and the confirm box shows the pair and the lot size before anything goes out. A signal that arrives in your Bridge: the size comes with the signal and shows on the pending card, next to Release and Discard. It cannot be changed on the card - Release sends exactly the size shown. Either way, the robot splits the total across your take profits, one order per target, and never places a single order bigger than your broker's own maximum for that pair."
+   },
+   {
+    "q": "What is the biggest lot size the Bridge allows - and can I change it?",
+    "a": "The limit starts at 200.00 lots. It is guarded in two places, so an oversized trade cannot slip through: the dashboard has its own cap and the server has its own cap, and a size has to pass both. To change it: open the server file, find the line that starts MAX_LOTS, change the number, save, and restart the server window. Then open the dashboard file, find the line that starts maxLots, change it to the same number, save, and refresh the dashboard page. If a size above the limit is ever sent, the Bridge refuses it and nothing is traded - the dashboard tells you 'Lots above the safety cap.'"
    }
   ]
  },

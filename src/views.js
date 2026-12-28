@@ -1155,7 +1155,7 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
 
 <section class="card">
   <h2>Tech Support — master token</h2>
-  <p class="fine">Your master key for the Tech Support answers on the storefront. Paste it into the "Unlock the answers" box in the Tech Support section and all 57 answers open — the same replies you send customers. Owner-only: never share it; it opens the answers without a purchase. Ask Jett to rotate it if it ever gets out.</p>
+  <p class="fine">Your master key for the Tech Support answers on the storefront. Paste it into the "Unlock the answers" box in the Tech Support section and all 59 answers open — the same replies you send customers. Owner-only: never share it; it opens the answers without a purchase. Ask Jett to rotate it if it ever gets out.</p>
   <p><code>${esc(supportMasterToken || '')}</code></p>
   <h2>Leads</h2>
   <p class="fine">Visitors who left an email address or Telegram handle through Ask Forex Pulse — because the assistant could not answer them, or because they have a question about the 6 PM signal update. Owner-only: leads are never shown anywhere public. Reply to the visitor yourself; nothing here promises a signal.</p>
