@@ -681,6 +681,7 @@ function bridgeSection(avail) {
   <h2>4xPulse MT4 Bridge</h2>
   <p class="dash-sub"><b>The original bridge that works outside MetaTrader.</b></p>
   <p>Your trading desk does not have to live inside the terminal. The 4xPulse MT4 Bridge is a full desk in your browser — sessions, news countdowns, world clocks, 23 markets — that sends real orders into your MT4: BUY, SELL, CLOSE, with your entry, your stop, and up to three take-profit targets, lots split across the targets for you. An entry away from the market becomes a pending order at your exact price. Run it through your own small server, or with no server at all. No cloud account. No middleman. Your machine, your broker, your call.</p>
+  <p>It works directly with the rest of 4xPulse. The day's D1 signal hands you the entry, the stop and the targets — load those levels into the Bridge and send them into your MT4 exactly as given. Working the 20 Pip Challenge? The built-in 20-Pip Target sets your size, your stop and your target for the day's trade. And subscribers get the Bridge included with the membership — every D1 signal that lands can go straight through it.</p>
   <img class="ind-shot" src="/bridge-dashboard.png" alt="4xPulse MT4 Bridge dashboard — sessions, world clocks, markets and the Send Order panel (partial view, blocked for IP security)" loading="lazy">
   <ul class="ind-list">
     <li>BUY, SELL, CLOSE from any browser — the order lands in MT4 in about a second</li>
