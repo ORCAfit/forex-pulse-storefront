@@ -570,6 +570,21 @@ app.post('/api/support', (req, res) => {
 // as fp_sub) so the customer stays unlocked on this browser.
 const SUPPORT_FAQ = require('./src/support-faq');
 
+// The Owner's master token for the support answers: generated once,
+// stored in settings, shown ONLY on the passcode-protected Owner page.
+// The Owner pastes it into the same unlock box a customer uses and gets
+// the same answers — the exact replies he sends customers. It is never
+// in the repo, never emailed, and can be rotated by clearing the
+// setting (a fresh one is generated on next use).
+function supportMasterToken() {
+  let t = db.getSetting('support_master_token');
+  if (!t) {
+    t = crypto.randomBytes(24).toString('hex');
+    db.setSetting('support_master_token', t);
+  }
+  return t;
+}
+
 function supportAccess(req, bodyToken) {
   const tokens = [];
   if (bodyToken) tokens.push(bodyToken);
@@ -577,6 +592,7 @@ function supportAccess(req, bodyToken) {
   if (req.cookies && req.cookies.fp_sub) tokens.push(req.cookies.fp_sub);
   for (const t of tokens) {
     if (typeof t !== 'string' || !t || t.length > 300) continue;
+    if (t === supportMasterToken()) return t;
     const o = db.getOrderByToken(t);
     if (o && o.status === 'paid') return t;
     const io = db.getIndicatorOrderByToken(t);
@@ -1206,6 +1222,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     tp3RecommendationOwnerEmails: db.listAllTp3RecommendationOwnerEmails(),
     levelHitEmails: db.listAllLevelHitEmails(),
     appAnnouncements: db.getLatestAppAnnouncements(),
+    supportMasterToken: supportMasterToken(),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));
