@@ -97,7 +97,7 @@ db.exec(`
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     contact TEXT NOT NULL,
     contact_type TEXT NOT NULL CHECK (contact_type IN ('email','telegram')),
-    reason TEXT NOT NULL CHECK (reason IN ('unanswered','signal_5pm','other')),
+    reason TEXT NOT NULL CHECK (reason IN ('unanswered','signal_5pm','other','tech_support')),
     note TEXT,
     status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted')),
     created_at TEXT NOT NULL,
@@ -235,6 +235,38 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_tp3_sub_emails_rec ON signal_tp3_recommendation_subscriber_emails(recommendation_id);
 `);
+
+// --- Tech Support lead reason (2026-12-27) --------------------------------
+// The leads table's original CHECK allows only the three assistant-lead
+// reasons. Tech Support requests save with reason 'tech_support', so an
+// existing table is rebuilt once with the widened CHECK — every row is
+// copied across unchanged. Guarded by the table's own SQL: once the new
+// CHECK is in place this block never runs again.
+{
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='leads'").get();
+  if (row && row.sql && !row.sql.includes("'tech_support'")) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE leads_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contact TEXT NOT NULL,
+        contact_type TEXT NOT NULL CHECK (contact_type IN ('email','telegram')),
+        reason TEXT NOT NULL CHECK (reason IN ('unanswered','signal_5pm','other','tech_support')),
+        note TEXT,
+        status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted')),
+        created_at TEXT NOT NULL,
+        contacted_at TEXT
+      );
+      INSERT INTO leads_new (id, contact, contact_type, reason, note, status, created_at, contacted_at)
+        SELECT id, contact, contact_type, reason, note, status, created_at, contacted_at FROM leads;
+      DROP TABLE leads;
+      ALTER TABLE leads_new RENAME TO leads;
+      CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+      CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
+      COMMIT;
+    `);
+  }
+}
 
 // --- Five Nine Entry migrations (backward compatible) ---------------------
 // Existing databases keep every row: the signals columns are added only
