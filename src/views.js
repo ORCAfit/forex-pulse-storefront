@@ -633,7 +633,7 @@ function challengeCard() {
 // (POST /api/subscribe, wired in public/app.js). The $20-per-signal
 // purchase above it is unchanged — this sits alongside it.
 function subscriptionCard() {
-  return `<div class="card subscription-card">
+  return `<div class="card subscription-card" id="subscribe">
   <h2>4xPulse Monthly Subscription — $199 a month</h2>
   <p>Every D1 signal, unlocked. Signals post Sunday–Thursday at 6 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it's $199.</p>
   <form class="subscribe-form" id="subscribe-form">
@@ -667,6 +667,43 @@ function courseCard() {
   </form>
   <p class="fine">Education only. This course teaches a method; it does not include live signals. Trading forex carries risk, and results are not guaranteed.</p>
 </div>`;
+}
+
+
+// --- 4xPulse MT4 Bridge: announcement section (owner-approved copy,
+// 2026-12-27 draft; placed as an announcement at the owner's order
+// 2026-12-27 — the membership door is live, the Bridge buy button is
+// held until the final field proof is complete). Copy is verbatim
+// from the approved draft; do not reword.
+function bridgeSection() {
+  return `<section class="card" id="bridge">
+  <h2>4xPulse MT4 Bridge</h2>
+  <p class="dash-sub"><b>The original bridge that works outside MetaTrader.</b></p>
+  <p>Your trading desk does not have to live inside the terminal. The 4xPulse MT4 Bridge is a full desk in your browser — sessions, news countdowns, world clocks, 22 markets — that sends real orders into your MT4: BUY, SELL, CLOSE, with your entry, your stop, and up to three take-profit targets, lots split across the targets for you. An entry away from the market becomes a pending order at your exact price. Run it through your own small server, or with no server at all. No cloud account. No middleman. Your machine, your broker, your call.</p>
+  <ul class="ind-list">
+    <li>BUY, SELL, CLOSE from any browser — the order lands in MT4 in about a second</li>
+    <li>Exact levels, not just pips: entry, stop loss, TP1 / TP2 / TP3 — one order per target, same stop, split automatically</li>
+    <li>Two built-in methods: the D1 Starter builds the plan from yesterday's candle; the 20-Pip Target sets size, stop and target for you</li>
+    <li>Works with a server or with NO server — the direct-folder way needs nothing but the page and MT4</li>
+    <li>Licensed to your own MT4 accounts (up to three) — the robot file is made for you and starts on no one else's account</li>
+  </ul>
+  <div class="ind-grid">
+    <article class="ind-card">
+      <h3>Own it — $699</h3>
+      <p class="ind-price">$499 <span class="ind-per">one-time · founding price</span></p>
+      <p>One payment. No subscription. No cloud. No middleman. You own it. Your robot never expires.</p>
+      <p><button class="btn btn-gold" disabled>Get the Bridge — $499</button></p>
+      <p class="fine">Coming soon — sales open once the final field proof is complete.</p>
+    </article>
+    <article class="ind-card">
+      <h3>With membership — included</h3>
+      <p class="ind-price">$199/mo <span class="ind-per">in the monthly subscription</span></p>
+      <p>Every D1 signal, plus the Bridge, licensed while your membership runs, renewed monthly.</p>
+      <p><a class="btn btn-gold" href="#subscribe">See the membership — $199/mo</a></p>
+    </article>
+  </div>
+  <p class="fine">An execution tool, not a signal service and not financial advice. It places the orders you send — the decisions stay yours. Requires an MT4 account and a Windows computer or VPS to run the robot. Full install guide included; most traders are set up inside the hour.</p>
+</section>`;
 }
 
 function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToday, unlockedIds, priceByPair, calendar, indicatorAvailability }) {
@@ -759,6 +796,8 @@ ${alertsSection()}
 ${tutorialSection()}
 
 ${indicatorsSection(indicatorAvailability || {})}
+
+${bridgeSection()}
 
 ${logSection(signals)}
 
