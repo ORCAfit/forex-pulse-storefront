@@ -714,6 +714,21 @@ function bridgeSection(avail) {
 </section>`;
 }
 
+function supportSection() {
+  return `<section class="card" id="support">
+  <h2>Tech Support — MT4 &amp; Bridge Installation</h2>
+  <p>Stuck on an MT4 or Bridge installation? Leave your name, your email and your question — we get back to you within 24 hours.</p>
+  <p><button type="button" class="btn btn-gold" id="support-toggle">Tech Support</button></p>
+  <form class="support-form" id="support-form" hidden>
+    <input type="text" id="support-name" placeholder="Your name" autocomplete="name" maxlength="80">
+    <input type="email" id="support-email" placeholder="Your email" autocomplete="email" maxlength="120">
+    <textarea id="support-message" placeholder="What are you installing, and where did it stop?" rows="4" maxlength="500"></textarea>
+    <button type="submit" class="btn btn-gold">Send to Tech Support</button>
+    <p class="form-hint" id="support-status" role="status"></p>
+  </form>
+</section>`;
+}
+
 function publicPage({ prices, updatedAt, signals, summary, winLoss, newPairsToday, unlockedIds, priceByPair, calendar, indicatorAvailability }) {
   const openSignals = signals.filter((s) => s.status === 'open');
   const filterOptions = ['All pairs', ...PAIRS.map((p) => p.pair)]
@@ -807,6 +822,8 @@ ${indicatorsSection(indicatorAvailability || {})}
 
 ${bridgeSection(indicatorAvailability || {})}
 
+${supportSection()}
+
 ${logSection(signals)}
 
 ${calendarSection(calendar || { events: [], ok: false })}
@@ -825,7 +842,7 @@ ${calendarSection(calendar || { events: [], ok: false })}
 <footer class="site-foot">
   <p class="fine">Prices may be delayed. This app is for tracking your own signals — it is not financial advice.</p>
   <p class="fine"><b>Risk Disclaimer:</b> Trading foreign exchange on margin carries a high level of risk and may not be suitable for all investors. The high degree of leverage can work against you as well as for you. Before deciding to trade, you should carefully consider your investment objectives, level of experience, and risk appetite. The possibility exists that you could sustain a loss of some or all of your initial investment, and you should not invest money that you cannot afford to lose. You should be aware of all the risks associated with trading and seek advice from an independent, suitably licensed financial advisor if you have any doubts. The signals, indicators, and information provided on this website are for informational purposes only and do not constitute financial, investment, legal, or tax advice. We do not provide personalized trading advice or trade recommendations. Past performance of any trading system or signal is not necessarily indicative of future results. There are no guarantees that you will achieve profits or avoid losses. Any information provided should be independently verified, and you are solely responsible for your own research, due diligence, and risk assessment before entering any trade. To the fullest extent permitted by law, Forex Pulse, its founder, and its affiliates shall not be held liable for any direct, indirect, incidental, or consequential damages arising from your use of the information provided on this website.</p>
-  <p class="owner-link"><a href="/owner">Owner</a></p>
+  <p class="owner-link"><a href="#support">Tech Support</a> · <a href="/owner">Owner</a></p>
 </footer>
 
 ${agentWidget()}`);

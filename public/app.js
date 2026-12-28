@@ -976,6 +976,52 @@
         });
       });
     })();
+
+    // Tech Support form (public page): name + email + question, saved
+    // for the Owner view via /api/support. The page promises a reply
+    // within 24 hours.
+    (function () {
+      var sToggle = document.getElementById('support-toggle');
+      var sForm = document.getElementById('support-form');
+      var sName = document.getElementById('support-name');
+      var sEmail = document.getElementById('support-email');
+      var sMsg = document.getElementById('support-message');
+      var sStatus = document.getElementById('support-status');
+      if (!sToggle || !sForm || !sName || !sEmail || !sMsg) return;
+      sToggle.addEventListener('click', function () {
+        sForm.hidden = !sForm.hidden;
+        if (!sForm.hidden) sName.focus();
+      });
+      sForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var name = sName.value.trim();
+        var email = sEmail.value.trim();
+        var message = sMsg.value.trim();
+        if (!name || !email || !message) {
+          if (sStatus) sStatus.textContent = 'Please fill in your name, your email and your question.';
+          return;
+        }
+        var btn = sForm.querySelector('button[type="submit"]');
+        if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+        fetch('/api/support', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name, email: email, message: message }),
+        }).then(function (res) { return res.json(); }).then(function (data) {
+          if (data.ok) {
+            if (sStatus) sStatus.textContent = 'Got it — we\'ll get back to you within 24 hours.';
+            sName.value = ''; sEmail.value = ''; sMsg.value = '';
+            if (btn) btn.textContent = 'Sent';
+          } else {
+            if (sStatus) sStatus.textContent = data.error || 'Could not send that — please try again.';
+            if (btn) { btn.disabled = false; btn.textContent = 'Send to Tech Support'; }
+          }
+        }).catch(function () {
+          if (sStatus) sStatus.textContent = 'Could not send that — please try again.';
+          if (btn) { btn.disabled = false; btn.textContent = 'Send to Tech Support'; }
+        });
+      });
+    })();
   })();
 
   // --- Installable app (PWA): register the service worker and run the

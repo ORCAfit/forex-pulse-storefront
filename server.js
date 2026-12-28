@@ -537,6 +537,29 @@ app.post('/api/agent/lead', (req, res) => {
   }
 });
 
+// Tech Support: a visitor with an MT4 or Bridge installation question
+// leaves name + email + the question. Saved as a lead (reason
+// "tech_support") so it lands in the Owner Leads view next to the other
+// requests — no separate inbox. The page promises a reply within
+// 24 hours (owner's word, 2026-12-27).
+app.post('/api/support', (req, res) => {
+  if (leadThrottled(req.ip)) return res.status(429).json({ error: 'Too many requests — please try again shortly.' });
+  const name = req.body && typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+  const email = req.body && typeof req.body.email === 'string' ? req.body.email.trim().slice(0, 120) : '';
+  const message = req.body && typeof req.body.message === 'string' ? req.body.message.trim().slice(0, 500) : '';
+  if (!name) return res.status(400).json({ error: 'Please enter your name.' });
+  if (!LEAD_EMAIL_RE.test(email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
+  if (!message) return res.status(400).json({ error: 'Please tell us what you are installing and where it stopped.' });
+  try {
+    db.createLead({ contact: email, contactType: 'email', reason: 'tech_support', note: `Tech support — ${name}: ${message}` });
+    countSafe('lead');
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('Support save failed:', e.message);
+    res.status(500).json({ error: 'Could not send that — please try again.' });
+  }
+});
+
 // Beginner tutorial by email: the visitor leaves an email address in
 // the tutorial section and gets the full 9-lesson tutorial emailed to
 // them. Reuses the existing lead capture — the email is saved as a lead

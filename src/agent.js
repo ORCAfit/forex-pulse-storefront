@@ -152,6 +152,11 @@ const TOPICS = [
     reply: 'The indicators need MetaTrader 4. After buying, unzip the package and copy the indicator file into your MT4 MQL4/Indicators folder, and the preset (.set) files into MQL4/Presets. A full Installation Guide is inside the package. Load at least 100 days of H1 history — with too little history the dashboard correctly shows INSUFFICIENT DATA.',
   },
   {
+    id: 'support',
+    keys: ['tech support', 'support', 'installation', 'install help', 'installation help', 'install problem', 'installation problem', 'stuck installing', 'bridge not working', 'not working', 'stopped working', 'does not work', 'contact support', 'help with installing'],
+    reply: 'For MT4 and Bridge installation help, use the Tech Support button in the Tech Support section on this page — leave your name, your email and your question, and our team gets back to you within 24 hours. The Bridge and indicator packages also include a full install guide.',
+  },
+  {
     id: 'live-prices',
     keys: ['live price', 'live prices', 'prices free', 'are prices free', 'price list', 'current price'],
     reply: 'Live prices on this page are free to view — no payment needed. They refresh every 30 minutes, and you can also tap Refresh. Pairs marked "Daily rate" use the daily reference rate, not a live tick.',

@@ -492,6 +492,8 @@ input, select {
 .ind-shot { display: block; max-width: 100%; height: auto; margin: 10px auto 4px; border: 1px solid var(--border); border-radius: 8px; }
 .indicator-order-form { margin-top: 10px; }
 .indicator-order-form input { width: 100%; margin: 4px 0 8px; }
+.support-form { margin-top: 10px; }
+.support-form input, .support-form textarea { width: 100%; margin: 4px 0 8px; }
 .btn[disabled] { opacity: 0.55; cursor: not-allowed; }
 .license-box { background: var(--bg2); border: 1px solid var(--gold-dim); border-radius: 10px; padding: 14px; margin-top: 16px; }
 .license-box h3 { color: var(--gold); margin: 0 0 8px; font-size: 1.05rem; }
