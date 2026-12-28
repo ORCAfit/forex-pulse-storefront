@@ -82,11 +82,15 @@ module.exports = [
    },
    {
     "q": "How do I set the secret and start the middleman?",
-    "a": "In ONE Command Prompt window, in this order: first the set line — set 4XPULSE_BRIDGE_SECRET= followed by your own secret (at least 16 characters, no spaces around the equals sign). Press Enter; the prompt just comes back — that is correct. Then, in the SAME window, start the program: python C:\\4xPulse\\server\\4xPulse_bridge_server.py (your own folder path if you placed it elsewhere). It answers: '4xPulse Bridge listening on http://127.0.0.1:5000'."
+    "a": "In ONE Command Prompt window, in this order: first the set line — set 4XPULSE_BRIDGE_SECRET= followed by your own secret (at least 16 characters, no spaces around the equals sign). Press Enter; the prompt just comes back — that is correct. Then, in the SAME window, start the program: python C:\\4xPulse\\server\\4xPulse_bridge_server.py (your own folder path if you placed it elsewhere). It answers: '4xPulse Bridge listening on http://127.0.0.1'. (The middleman runs on port 80, the standard web port, so its addresses are written with no port number — that is deliberate, see the error 5200 answer in section 4.) Or skip the set line for good: put the secret on the SECRET_KEY line inside the server file itself (guide Part 3) and it is set at every start."
    },
    {
     "q": "It says the secret is not set, but I set it. Why?",
     "a": "The set lives only in the window where you typed it. Close that window and it is forgotten. Set it again in the window you are starting from — set first, start second, same window. (The guide's Part 3 also shows the permanent way: putting the secret inside the server file itself.)"
+   },
+   {
+    "q": "The middleman says 'set a secret key' and will not start at all.",
+    "a": "That is the middleman protecting itself: no usable secret is set, so it refuses to run. It happens when the server file still holds the placeholder on its SECRET_KEY line and no set line was typed. Fix: open the server file in Notepad, put your own secret (at least 16 characters) on the SECRET_KEY line, save, and start again — or use the set line in the same window before starting. The dashboard file must hold the same secret, or the middleman will start and then refuse every order with a 403."
    },
    {
     "q": "Can I close the Command Prompt window once it is running?",
@@ -111,7 +115,15 @@ module.exports = [
    },
    {
     "q": "The dashboard says Bridge Offline. What do I check?",
-    "a": "In order. 1: Is the middleman running? Its Command Prompt window must be open and showing the listening line — if not, start it (set the secret first, same window). 2: Open http://127.0.0.1:5000/ping in the browser — it should answer that the bridge is online. 3: If the middleman started after you opened the page, reload the page. 4: If you edited the dashboard file (the secret), save it and reload the page after editing."
+    "a": "In order. 1: Is the middleman running? Its Command Prompt window must be open and showing the listening line — if not, start it (set the secret first, same window). 2: Open http://127.0.0.1/ping in the browser — it should answer that the bridge is online. 3: If the middleman started after you opened the page, reload the page. 4: If you edited the dashboard file (the secret), save it and reload the page after editing."
+   },
+   {
+    "q": "MT4 shows error 5200, or my EA says 'bridge not reachable'.",
+    "a": "The address it is sending to carries a port number, and MT4 refuses any address with a port in it — error 5200 happens before anything leaves MT4. The bridge runs on port 80, so every bridge address is written WITHOUT a port: the dashboard uses http://127.0.0.1/signal, and an EA inside MT4 sends to http://localhost/signal. Take the port (a colon and digits, like :5000) out of the address. Then check MT4's whitelist: Tools, Options, Expert Advisors — 'Allow WebRequest for listed URL' must hold http://localhost exactly, no port on it. If you just added that line, remove and re-attach the EA before testing again."
+   },
+   {
+    "q": "I replaced a file (or edited one) and nothing changed.",
+    "a": "Two halves, same trap. The middleman: a running program never re-reads its file — replacing the server file changes nothing until you RESTART the middleman (close its window, start it again). The dashboard: an already-open page reconnects by itself when the middleman restarts and shows 'online', but it is still running the OLD page — reload it (Ctrl+R) after replacing the dashboard file. A swap without the restart and the reload has not really happened."
    },
    {
     "q": "Where does my secret go on the dashboard?",
@@ -161,6 +173,10 @@ module.exports = [
    {
     "q": "The robot placed only part of my order and the Experts tab shows error 134.",
     "a": "Error 134 is the broker saying there is not enough free margin for that part. It is a broker answer, not a bridge fault — the robot sent both parts. Close or fund as you decide; the part that placed is a normal order with its stop and target on it."
+   },
+   {
+    "q": "My signal is waiting — it says 'waiting for your decision'. Where do I approve it?",
+    "a": "That is the bridge working as designed. A signal sent from MetaTrader (for example by your own EA) does not trade straight away: the bridge holds it, and it appears on the dashboard under PENDING SIGNALS — WAITING FOR YOUR DECISION, with its entry, stop loss and take profits shown. Press RELEASE and the robot trades it — its clock restarts at the moment you release, so a signal never goes stale while it waits. Press DISCARD and it is deleted, nothing trades. Signals you send from the dashboard itself (BUY / SELL / CLOSE PAIR) are not held — there, you are already the one pressing send. If the pending list stays empty while your EA says it sent, the dashboard page is probably the old one: reload it (Ctrl+R)."
    }
   ]
  },
