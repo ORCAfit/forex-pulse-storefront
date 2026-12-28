@@ -18,6 +18,7 @@
  */
 const { PAIRS, pipsFor } = require('./prices');
 const indicators = require('./indicators');
+const SUPPORT_FAQ = require('./support-faq');
 const course = require('./course');
 const agent = require('./agent');
 const fiveNine = require('./five-nine-entry');
@@ -715,9 +716,25 @@ function bridgeSection(avail) {
 }
 
 function supportSection() {
+  let idx = 0;
+  const groups = SUPPORT_FAQ.map((g) => {
+    const opts = g.items.map((it) => `<option value="${idx++}">${esc(it.q)}</option>`).join('');
+    return `<optgroup label="${esc(g.section)}">${opts}</optgroup>`;
+  }).join('');
   return `<section class="card" id="support">
   <h2>Tech Support — MT4 &amp; Bridge Installation</h2>
-  <p>Stuck on an MT4 or Bridge installation? Leave your name, your email and your question — we get back to you within 24 hours.</p>
+  <p>Stuck on an MT4 or Bridge installation? Choose your problem below. The answers are for customers — unlock them with the token from your purchase email. Not a customer yet, or still stuck? Leave your name, your email and your question — we get back to you within 24 hours.</p>
+  <label class="support-label" for="support-problem">Choose your problem</label>
+  <select id="support-problem">
+    <option value="">Choose your problem…</option>
+    ${groups}
+  </select>
+  <div class="support-answer" id="support-answer" hidden></div>
+  <div class="support-unlock" id="support-unlock">
+    <input type="text" id="support-token" placeholder="Your purchase token or link (from your purchase email)" autocomplete="off" maxlength="300">
+    <button type="button" class="btn btn-gold" id="support-unlock-btn">Unlock the answers</button>
+    <p class="form-hint" id="support-unlock-status" role="status"></p>
+  </div>
   <p><button type="button" class="btn btn-gold" id="support-toggle">Tech Support</button></p>
   <form class="support-form" id="support-form" hidden>
     <input type="text" id="support-name" placeholder="Your name" autocomplete="name" maxlength="80">

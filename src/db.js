@@ -45,7 +45,7 @@ db.exec(`
   );
   CREATE TABLE IF NOT EXISTS indicator_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle')),
+    product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle','bridge')),
     buyer_name TEXT NOT NULL,
     buyer_email TEXT NOT NULL,
     access_token TEXT NOT NULL UNIQUE,
@@ -263,6 +263,45 @@ db.exec(`
       ALTER TABLE leads_new RENAME TO leads;
       CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
       CREATE INDEX IF NOT EXISTS idx_leads_created ON leads(created_at);
+      COMMIT;
+    `);
+  }
+}
+
+// --- Bridge product in indicator_orders (2026-12-28) -----------------------
+// The Bridge (product 'bridge', added to the store 2026-12-27) sells
+// through the indicator order flow, but the table's original CHECK
+// allows only flr/fbpi/bundle — an order insert for 'bridge' would be
+// rejected, so Bridge checkout could never start. An existing table is
+// rebuilt once with the widened CHECK, every row copied unchanged.
+// Guarded by the table's own SQL, exactly like the leads rebuild above.
+{
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='indicator_orders'").get();
+  if (row && row.sql && !row.sql.includes("'bridge'")) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE indicator_orders_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle','bridge')),
+        buyer_name TEXT NOT NULL,
+        buyer_email TEXT NOT NULL,
+        access_token TEXT NOT NULL UNIQUE,
+        stripe_session_id TEXT,
+        stripe_payment_intent TEXT,
+        amount_cents INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'usd',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','failed')),
+        email_status TEXT NOT NULL DEFAULT 'pending' CHECK (email_status IN ('pending','sent','failed','not_configured')),
+        email_error TEXT,
+        created_at TEXT NOT NULL,
+        paid_at TEXT
+      );
+      INSERT INTO indicator_orders_new (id, product, buyer_name, buyer_email, access_token, stripe_session_id, stripe_payment_intent, amount_cents, currency, status, email_status, email_error, created_at, paid_at)
+        SELECT id, product, buyer_name, buyer_email, access_token, stripe_session_id, stripe_payment_intent, amount_cents, currency, status, email_status, email_error, created_at, paid_at FROM indicator_orders;
+      DROP TABLE indicator_orders;
+      ALTER TABLE indicator_orders_new RENAME TO indicator_orders;
+      CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
+      CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
       COMMIT;
     `);
   }

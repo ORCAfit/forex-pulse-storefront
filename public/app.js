@@ -977,9 +977,12 @@
       });
     })();
 
-    // Tech Support form (public page): name + email + question, saved
-    // for the Owner view via /api/support. The page promises a reply
-    // within 24 hours.
+    // Tech Support (public page): the problem picker shows answers that
+    // are CUSTOMERS ONLY — the answers are never in the page; they come
+    // from /api/support after an unlock with a purchase token (or on a
+    // browser a subscriber already unlocked). The form itself (name +
+    // email + question, saved for the Owner view via /api/support) is
+    // open to everyone; the page promises a reply within 24 hours.
     (function () {
       var sToggle = document.getElementById('support-toggle');
       var sForm = document.getElementById('support-form');
@@ -988,6 +991,68 @@
       var sMsg = document.getElementById('support-message');
       var sStatus = document.getElementById('support-status');
       if (!sToggle || !sForm || !sName || !sEmail || !sMsg) return;
+      var sPicker = document.getElementById('support-problem');
+      var sAnswer = document.getElementById('support-answer');
+      var sUnlockBox = document.getElementById('support-unlock');
+      var sToken = document.getElementById('support-token');
+      var sUnlockBtn = document.getElementById('support-unlock-btn');
+      var sUnlockStatus = document.getElementById('support-unlock-status');
+      var faqFlat = null; // answers by picker index, set on unlock
+      function showAnswer() {
+        if (!sPicker || !sAnswer) return;
+        var v = sPicker.value;
+        if (v === '') { sAnswer.hidden = true; sAnswer.textContent = ''; return; }
+        sAnswer.hidden = false;
+        if (faqFlat && faqFlat[Number(v)]) {
+          sAnswer.textContent = faqFlat[Number(v)];
+        } else {
+          sAnswer.textContent = 'This answer is for customers. Unlock it with the token from your purchase email below — or leave your question in the form and we will get back to you within 24 hours.';
+        }
+      }
+      function applyUnlock(faq) {
+        faqFlat = [];
+        (faq || []).forEach(function (g) {
+          (g.items || []).forEach(function (it) { faqFlat.push(it.a); });
+        });
+        if (sUnlockBox) sUnlockBox.hidden = true;
+        showAnswer();
+      }
+      if (sPicker) {
+        sPicker.addEventListener('change', showAnswer);
+        // Already unlocked on this browser (cookie)? Load the answers.
+        fetch('/api/support/faq').then(function (res) { return res.ok ? res.json() : null; }).then(function (data) {
+          if (data && data.ok) applyUnlock(data.faq);
+        }).catch(function () { /* stays locked */ });
+      }
+      if (sUnlockBtn && sToken) {
+        sUnlockBtn.addEventListener('click', function () {
+          var token = sToken.value.trim();
+          if (!token) {
+            if (sUnlockStatus) sUnlockStatus.textContent = 'Paste your purchase token or the link from your purchase email.';
+            return;
+          }
+          sUnlockBtn.disabled = true;
+          sUnlockBtn.textContent = 'Checking…';
+          fetch('/api/support/unlock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: token }),
+          }).then(function (res) { return res.json(); }).then(function (data) {
+            if (data.ok) {
+              if (sUnlockStatus) sUnlockStatus.textContent = 'Unlocked — choose your problem above.';
+              applyUnlock(data.faq);
+            } else {
+              if (sUnlockStatus) sUnlockStatus.textContent = data.error || 'That token was not found.';
+              sUnlockBtn.disabled = false;
+              sUnlockBtn.textContent = 'Unlock the answers';
+            }
+          }).catch(function () {
+            if (sUnlockStatus) sUnlockStatus.textContent = 'Could not check that — please try again.';
+            sUnlockBtn.disabled = false;
+            sUnlockBtn.textContent = 'Unlock the answers';
+          });
+        });
+      }
       sToggle.addEventListener('click', function () {
         sForm.hidden = !sForm.hidden;
         if (!sForm.hidden) sName.focus();
@@ -1003,10 +1068,14 @@
         }
         var btn = sForm.querySelector('button[type="submit"]');
         if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+        var problem = '';
+        if (sPicker && sPicker.value !== '' && sPicker.options[sPicker.selectedIndex]) {
+          problem = sPicker.options[sPicker.selectedIndex].textContent;
+        }
         fetch('/api/support', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name, email: email, message: message }),
+          body: JSON.stringify({ name: name, email: email, message: message, problem: problem }),
         }).then(function (res) { return res.json(); }).then(function (data) {
           if (data.ok) {
             if (sStatus) sStatus.textContent = 'Got it — we\'ll get back to you within 24 hours.';

@@ -494,6 +494,10 @@ input, select {
 .indicator-order-form input { width: 100%; margin: 4px 0 8px; }
 .support-form { margin-top: 10px; }
 .support-form input, .support-form textarea { width: 100%; margin: 4px 0 8px; }
+.support-label { display: block; font-weight: bold; margin-top: 8px; }
+#support-problem { width: 100%; margin: 4px 0 8px; }
+.support-answer { white-space: pre-line; background: var(--bg2); border: 1px solid var(--gold-dim); border-radius: 8px; padding: 12px; margin: 10px 0; }
+.support-unlock input { width: 100%; margin: 4px 0 8px; }
 .btn[disabled] { opacity: 0.55; cursor: not-allowed; }
 .license-box { background: var(--bg2); border: 1px solid var(--gold-dim); border-radius: 10px; padding: 14px; margin-top: 16px; }
 .license-box h3 { color: var(--gold); margin: 0 0 8px; font-size: 1.05rem; }

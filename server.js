@@ -547,17 +547,63 @@ app.post('/api/support', (req, res) => {
   const name = req.body && typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
   const email = req.body && typeof req.body.email === 'string' ? req.body.email.trim().slice(0, 120) : '';
   const message = req.body && typeof req.body.message === 'string' ? req.body.message.trim().slice(0, 500) : '';
+  const problem = req.body && typeof req.body.problem === 'string' ? req.body.problem.trim().slice(0, 220) : '';
   if (!name) return res.status(400).json({ error: 'Please enter your name.' });
   if (!LEAD_EMAIL_RE.test(email)) return res.status(400).json({ error: 'Please enter a valid email address.' });
   if (!message) return res.status(400).json({ error: 'Please tell us what you are installing and where it stopped.' });
   try {
-    db.createLead({ contact: email, contactType: 'email', reason: 'tech_support', note: `Tech support — ${name}: ${message}` });
+    db.createLead({ contact: email, contactType: 'email', reason: 'tech_support', note: problem ? `Tech support — ${problem} — ${name}: ${message}` : `Tech support — ${name}: ${message}` });
     countSafe('lead');
     res.json({ ok: true });
   } catch (e) {
     console.error('Support save failed:', e.message);
     res.status(500).json({ error: 'Could not send that — please try again.' });
   }
+});
+
+// --- Tech Support answers (customers only) --------------------------------
+// The problem list on the page is public; the ANSWERS are never in the
+// page — they are only sent after a customer unlock: a paid order token
+// (signal, indicator/Bridge or course — the token in the buyer's
+// purchase email) or a subscriber's personal token while their access
+// is live. A successful unlock sets the fp_support cookie (same pattern
+// as fp_sub) so the customer stays unlocked on this browser.
+const SUPPORT_FAQ = require('./src/support-faq');
+
+function supportAccess(req, bodyToken) {
+  const tokens = [];
+  if (bodyToken) tokens.push(bodyToken);
+  if (req.cookies && req.cookies.fp_support) tokens.push(req.cookies.fp_support);
+  if (req.cookies && req.cookies.fp_sub) tokens.push(req.cookies.fp_sub);
+  for (const t of tokens) {
+    if (typeof t !== 'string' || !t || t.length > 300) continue;
+    const o = db.getOrderByToken(t);
+    if (o && o.status === 'paid') return t;
+    const io = db.getIndicatorOrderByToken(t);
+    if (io && io.status === 'paid') return t;
+    const co = db.getCourseOrderByToken(t);
+    if (co && co.status === 'paid') return t;
+    const sub = db.getSubscriberByToken(t);
+    if (sub && db.subscriberHasAccess(sub)) return t;
+  }
+  return null;
+}
+
+app.post('/api/support/unlock', (req, res) => {
+  if (leadThrottled(req.ip)) return res.status(429).json({ error: 'Too many requests — please try again shortly.' });
+  const raw = req.body && typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  // Buyers often paste the whole link — pull the token out of it.
+  const m = raw.match(/([a-f0-9]{32,})/i);
+  const found = supportAccess(req, m ? m[1] : raw);
+  if (!found) return res.status(403).json({ error: 'That token was not found. Use the token or the link from your purchase email — or leave your question in the form below and we will get back to you within 24 hours.' });
+  res.cookie('fp_support', found, { httpOnly: true, maxAge: 365 * 24 * 60 * 60 * 1000, path: '/' });
+  res.json({ ok: true, faq: SUPPORT_FAQ });
+});
+
+app.get('/api/support/faq', (req, res) => {
+  const found = supportAccess(req, null);
+  if (!found) return res.status(403).json({ error: 'locked' });
+  res.json({ ok: true, faq: SUPPORT_FAQ });
 });
 
 // Beginner tutorial by email: the visitor leaves an email address in
