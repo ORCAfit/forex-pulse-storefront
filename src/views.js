@@ -708,7 +708,7 @@ function bridgeSection(avail) {
       <h3>With membership — free</h3>
       <p class="ind-price">$199/mo <span class="ind-per">in the monthly subscription</span></p>
       <p>Every D1 signal, plus the Bridge, licensed while your membership runs, renewed monthly.</p>
-      <p><a class="btn btn-gold" href="#subscribe">See the membership — $199/mo</a></p>
+      <p><a class="btn btn-gold" href="#subscribe">Free with membership</a></p>
     </article>
   </div>
   <p class="fine">An execution tool, not a signal service and not financial advice. It places the orders you send — the decisions stay yours. Requires an MT4 account and a Windows computer or VPS to run the robot. Full install guide included; most traders are set up inside the hour.</p>
