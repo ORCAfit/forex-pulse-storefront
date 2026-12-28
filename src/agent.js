@@ -94,7 +94,7 @@ const TOPICS = [
     keys: ['subscription', 'subscribe', 'monthly plan', 'monthly subscription', 'all signals included', 'unlimited signals', 'monthly'],
     // Facts only from the owner-approved subscription card copy
     // (2026-12-20) — nothing beyond it.
-    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. The 4xPulse MT4 Bridge is included too, licensed while your membership runs. Signals post Sunday through Thursday at 6:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
+    reply: 'There is a monthly subscription — the 4xPulse Monthly Subscription is $199 a month. Every D1 signal, unlocked. The 4xPulse MT4 Bridge is free too, licensed while your membership runs. Signals post Sunday through Thursday at 6:00 PM New York time and go straight to your email — no $20 per signal, no checkout each day. Bought one at a time, a full month runs about $400. Subscribe and it\'s $199. It renews monthly. Cancel anytime — your access runs to the end of the month you\'ve paid for. Trading forex carries risk. You\'ll find the subscription card near the top of this page.',
   },
   {
     id: 'buy-unlock',
@@ -134,7 +134,7 @@ const TOPICS = [
   {
     id: 'bridge-price',
     keys: ['how much is the bridge', 'bridge price', 'price of the bridge', 'how much does the bridge cost', 'cost of the bridge', '$499', '499 dollars', 'buy the bridge', 'get the bridge', 'bridge included', 'bridge with membership', 'bridge with the subscription'],
-    reply: 'The Bridge is $499 one-time at the founding price (list $699) — no subscription, no cloud, no middleman, you own it, and your robot never expires. Or it is included with the $199/month membership, licensed while your membership runs. After you buy, the package download is emailed to you and shown on the confirmation page. Your robot file is compiled for your own MT4 account numbers and emailed to you — reply to your receipt with your account number — and it starts on no one else\'s account. You need an MT4 account and a Windows computer or VPS to run the robot, and a full install guide is included.',
+    reply: 'The Bridge is $499 one-time at the founding price (list $699) — no subscription, no cloud, no middleman, you own it, and your robot never expires. Or it is free with the $199/month membership, licensed while your membership runs. After you buy, the package download is emailed to you and shown on the confirmation page. Your robot file is compiled for your own MT4 account numbers and emailed to you — reply to your receipt with your account number — and it starts on no one else\'s account. You need an MT4 account and a Windows computer or VPS to run the robot, and a full install guide is included.',
   },
   {
     id: 'indicators-general',
@@ -179,7 +179,7 @@ const TOPICS = [
   {
     id: 'about',
     keys: ['what is forex pulse', 'about forex pulse', 'who are you', 'who runs this', 'what is this site', 'what do you do'],
-    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 6 PM New York time, two original MT4 indicators (FLR $149, FBPI $199, bundle $299), and the 4xPulse MT4 Bridge — a desk in your browser that sends orders into MT4, $499 one-time or included with the $199/month membership. I\'m the assistant on this page — ask me about the signals, the indicators, the Bridge, or how buying works.',
+    reply: 'Forex Pulse is a daily forex signal service: live prices free to view, D1 signals at $20 each posted Sunday through Thursday at 6 PM New York time, two original MT4 indicators (FLR $149, FBPI $199, bundle $299), and the 4xPulse MT4 Bridge — a desk in your browser that sends orders into MT4, $499 one-time or free with the $199/month membership. I\'m the assistant on this page — ask me about the signals, the indicators, the Bridge, or how buying works.',
   },
 ];
 
