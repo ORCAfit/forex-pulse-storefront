@@ -20,6 +20,7 @@ const views = require('./src/views');
 const auth = require('./src/auth');
 const mail = require('./src/mail');
 const indicators = require('./src/indicators');
+const stealthToken = require('./src/stealth-token');
 const course = require('./src/course');
 const agent = require('./src/agent');
 const notify = require('./src/notify');
@@ -312,6 +313,9 @@ async function sendIndicatorEmailForOrder(order) {
     amountLabel: `$${(order.amount_cents / 100).toFixed(2)}`,
     downloadUrl,
     packages,
+    // The Stealth Mode offer block rides only on the Bridge package
+    // email (owner-approved copy, 2026-12-28).
+    bridgeStealth: order.product === 'bridge',
   });
   if (result.sent) db.setIndicatorOrderEmailStatus(order.id, 'sent');
   else if (result.reason === 'not_configured') db.setIndicatorOrderEmailStatus(order.id, 'not_configured');
@@ -845,7 +849,9 @@ app.post('/api/indicator-orders', async (req, res) => {
         price_data: {
           currency: 'usd',
           unit_amount: product.priceCents,
-          product_data: { name: `Forex Pulse — ${product.name} (MT4 indicator)` },
+          product_data: { name: product.id === 'stealth'
+            ? 'Forex Pulse — Stealth Mode (4xPulse MT4 Bridge add-on)'
+            : `Forex Pulse — ${product.name} (MT4 indicator)` },
         },
         quantity: 1,
       }],
@@ -1051,6 +1057,66 @@ app.get('/unlock/:token', (req, res) => {
   res.send(views.unlockPage({ order, signal, isFirstPurchase: order && order.status === 'paid' ? db.isFirstPaidSignalOrder(order) : false }));
 });
 
+// --- Stealth Mode tokens (owner order 2026-12-28) --------------------------
+// Stealth tokens are minted ON the customer's own download page
+// (option 2 — no token ever travels by email). A token is a pure
+// checksum over the MT4 account number (src/stealth-token.js, the
+// same math as the Executor EA and the owner's minting tool), so the
+// site stores only the account numbers a buyer minted for and
+// recomputes the token on every render. Entitlement: a PAID $99
+// stealth add-on order for the buyer's email, the add-on order's own
+// page, or an active membership. The Bridge licence covers up to
+// three MT4 accounts, so minting is capped at three per buyer.
+const STEALTH_MAX_ACCOUNTS = 3;
+
+function parseStealthAccount(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!/^\d{1,12}$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+// Stealth section data for a purchaser download page, or null when
+// the page carries no Stealth section (non-Bridge products).
+function stealthForIndicatorOrder(order) {
+  if (!order || (order.product !== 'bridge' && order.product !== 'stealth')) return null;
+  const entitled = order.product === 'stealth' || db.hasPaidStealthOrder(order.buyer_email);
+  const data = { entitled, formAction: `/download/${order.access_token}/stealth-token`, mints: [] };
+  if (entitled) {
+    data.mints = db.listStealthMints(order.buyer_email, 'P')
+      .map((m) => ({ account: m.account, token: stealthToken.mintStealthToken(m.account, 'P') }));
+  } else {
+    data.buyForm = `<form class="indicator-order-form" data-product="stealth">
+        <input type="text" name="name" placeholder="Your name" value="${views.esc(order.buyer_name || '')}" required>
+        <input type="email" name="email" placeholder="Your email" value="${views.esc(order.buyer_email || '')}" required>
+        <button type="submit" class="btn btn-gold">Add Stealth Mode — $99</button>
+        <p class="form-hint">One-time purchase. You will be taken to secure Stripe Checkout. After payment, come back to this page and create your Stealth token here.</p>
+      </form>`;
+  }
+  return data;
+}
+
+// Stealth section data for the member Bridge page: the member token
+// for the month the current paid period ends.
+function stealthForMember(sub) {
+  const expiry = stealthToken.memberExpiryYYYYMM(sub.current_period_end);
+  const mints = db.listStealthMints(sub.email, 'M')
+    .map((m) => ({ account: m.account, token: stealthToken.mintStealthToken(m.account, 'M', expiry) }));
+  return { entitled: true, formAction: `/bridge/${sub.access_token}/stealth-token`, mints };
+}
+
+// Shared mint validation: returns an error string, or null when the
+// account may be recorded. Re-minting an existing account is fine.
+function stealthMintError(email, kind, account) {
+  if (account === null) return 'Enter a valid MT4 account number (digits only).';
+  const existing = db.listStealthMints(email, kind);
+  if (existing.some((m) => m.account === account)) return null;
+  if (existing.length >= STEALTH_MAX_ACCOUNTS) {
+    return 'Your Bridge licence covers up to three MT4 accounts — all three already have a token.';
+  }
+  return null;
+}
+
 // --- indicator downloads (token-gated, zip packages only) -----------------
 // Durable download page for a paid indicator order (also emailed to the
 // buyer). Lists one download link per zip package the order includes.
@@ -1059,7 +1125,31 @@ app.get('/download/:token', (req, res) => {
   if (!order || order.status !== 'paid') {
     return res.status(404).send(views.indicatorDownloadPage({ order: null }));
   }
-  res.send(views.indicatorDownloadPage({ order }));
+  res.send(views.indicatorDownloadPage({ order, stealth: stealthForIndicatorOrder(order) }));
+});
+
+// Mint a purchase Stealth token from the buyer's own download page
+// (Bridge purchasers with the $99 add-on, and the add-on order's own
+// page). The token is recomputed and shown by the page render after
+// the redirect — it is never emailed and never stored.
+app.post('/download/:token/stealth-token', (req, res) => {
+  const order = db.getIndicatorOrderByToken(req.params.token);
+  if (!order || order.status !== 'paid' || (order.product !== 'bridge' && order.product !== 'stealth')) {
+    return res.status(404).send(views.indicatorDownloadPage({ order: null }));
+  }
+  const data = stealthForIndicatorOrder(order);
+  if (!data.entitled) {
+    return res.status(403).send(views.indicatorDownloadPage({
+      order, stealth: { ...data, error: 'Stealth Mode is not active for this purchase yet — add it first, then create your token.' },
+    }));
+  }
+  const account = parseStealthAccount(req.body && req.body.account);
+  const err = stealthMintError(order.buyer_email, 'P', account);
+  if (err) {
+    return res.status(400).send(views.indicatorDownloadPage({ order, stealth: { ...data, error: err } }));
+  }
+  db.addStealthMint({ buyerEmail: order.buyer_email, account, kind: 'P' });
+  res.redirect(`/download/${order.access_token}`);
 });
 
 // Serve one zip package. The product id is checked against the
@@ -1143,7 +1233,27 @@ app.get('/bridge/:token', (req, res) => {
   if (!sub) {
     return res.status(404).send(views.memberBridgeDownloadPage({ subscriber: null }));
   }
-  res.send(views.memberBridgeDownloadPage({ subscriber: sub }));
+  res.send(views.memberBridgeDownloadPage({ subscriber: sub, stealth: stealthForMember(sub) }));
+});
+
+// Mint a member Stealth token from the member's own Bridge page.
+// Same access rule as the page itself — a lapsed member gets the
+// same 404 and can mint nothing. The token carries the month the
+// current paid period ends, so it dies with the membership month.
+app.post('/bridge/:token/stealth-token', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) {
+    return res.status(404).send(views.memberBridgeDownloadPage({ subscriber: null }));
+  }
+  const account = parseStealthAccount(req.body && req.body.account);
+  const err = stealthMintError(sub.email, 'M', account);
+  if (err) {
+    return res.status(400).send(views.memberBridgeDownloadPage({
+      subscriber: sub, stealth: { ...stealthForMember(sub), error: err },
+    }));
+  }
+  db.addStealthMint({ buyerEmail: sub.email, account, kind: 'M' });
+  res.redirect(`/bridge/${sub.access_token}`);
 });
 
 // Serve the Bridge zip package to an active subscriber. The filename
@@ -1268,8 +1378,34 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     levelHitEmails: db.listAllLevelHitEmails(),
     appAnnouncements: db.getLatestAppAnnouncements(),
     supportMasterToken: supportMasterToken(),
+    // Stealth master token: computed at render, Owner page only —
+    // never stored, never logged, never on any other page.
+    stealthMasterToken: stealthToken.mintMasterToken(),
     notice: req.query.notice || null,
     error: req.query.error || null,
+  }));
+});
+
+// Owner-only Stealth mint box (support cases): mint a purchase or
+// member token for one customer account and show it once on the
+// result page. The token is never stored or logged.
+app.post('/owner/stealth-mint', auth.requireOwner, (req, res) => {
+  const account = parseStealthAccount(req.body && req.body.account);
+  if (account === null) {
+    return res.status(400).send(views.ownerStealthMintPage({ error: 'Enter a valid MT4 account number (digits only).' }));
+  }
+  const kind = req.body && req.body.kind === 'M' ? 'M' : 'P';
+  if (kind === 'M') {
+    const expiry = Number(String(req.body.month || '').trim());
+    if (!stealthToken.validYyyymm(expiry)) {
+      return res.status(400).send(views.ownerStealthMintPage({ error: 'Member tokens need the last valid month as YYYYMM (e.g. 202701).' }));
+    }
+    return res.send(views.ownerStealthMintPage({
+      account, kind, expiry, token: stealthToken.mintStealthToken(account, 'M', expiry),
+    }));
+  }
+  res.send(views.ownerStealthMintPage({
+    account, kind, expiry: 0, token: stealthToken.mintStealthToken(account, 'P'),
   }));
 });
 

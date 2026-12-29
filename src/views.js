@@ -691,6 +691,7 @@ function bridgeSection(avail) {
     <li>Two built-in methods: the D1 Starter builds the plan from yesterday's candle; the 20-Pip Target sets size, stop and target for you</li>
     <li>Works with a server or with NO server — the direct-folder way needs nothing but the page and MT4</li>
     <li>Licensed to your own MT4 accounts (up to three) — the robot file is made for you and starts on no one else's account</li>
+    <li>Stealth Mode: your stop loss and take-profit levels never reach your broker — the robot holds them and closes the trade itself. Add it for $99, or free with membership.</li>
   </ul>
   <div class="ind-grid">
     <article class="ind-card">
@@ -1053,7 +1054,7 @@ function subscribersSection(subscribers) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, notice, error }) {
   const hitEmailsByKey = {};
   for (const e of levelHitEmails || []) {
     const k = `${e.signal_id}:${e.level}`;
@@ -1170,6 +1171,23 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
       <form method="post" action="/owner/leads/${l.id}/delete" style="display:inline" onsubmit="return confirm('Delete this lead?')"><button class="btn btn-small btn-danger">Delete</button></form></td>
   </tr>`).join('')}
   </tbody></table>` : '<p class="empty">No leads yet.</p>'}
+</section>
+
+<section class="card">
+  <h2>Stealth Mode — master token &amp; minting</h2>
+  <p class="fine">Your Stealth master token for the 4xPulse MT4 Bridge robot: it activates Stealth Mode on ANY MT4 account. Owner-only: never share it and never give it to a customer — customers get their own token, minted per account. This token is computed fresh each time this page loads and is stored nowhere.</p>
+  <p><code>${esc(stealthMasterToken || '')}</code></p>
+  <h3>Mint a customer token</h3>
+  <p class="fine">For support cases — customers normally mint their own token on their download page. Purchase: the $99 add-on token, never expires. Member: free while the membership runs; the month is the token's last valid month (YYYYMM).</p>
+  <form method="post" action="/owner/stealth-mint">
+    <input type="text" name="account" placeholder="MT4 account number" inputmode="numeric" required>
+    <select name="kind">
+      <option value="P">Purchase ($99)</option>
+      <option value="M">Member (free with membership)</option>
+    </select>
+    <input type="text" name="month" placeholder="Member only: last valid month, e.g. 202701" inputmode="numeric">
+    <button class="btn btn-small" type="submit">Mint token</button>
+  </form>
 </section>
 
 <section class="card">
@@ -1341,7 +1359,47 @@ function indicatorSuccessPage({ order, emailSent }) {
 </section>`);
 }
 
-function indicatorDownloadPage({ order }) {
+// Stealth Mode section for a download page (owner order 2026-12-28).
+// The server route builds `stealth`:
+//   entitled — this visitor may mint tokens (a paid $99 add-on for the
+//     page's buyer email, the add-on order's own page, or — on the
+//     member page — an active subscription)
+//   mints — [{ account, token }] already created for this buyer; the
+//     tokens are recomputed from the recorded account numbers on
+//     every render, never stored anywhere
+//   error — a mint error to show, or null
+//   formAction — where the account-number form posts
+//   buyForm — (purchaser page, not entitled) the $99 checkout form
+// One instruction line everywhere a token is shown, exactly as the
+// owner approved: paste it into the robot's Stealth Token setting
+// and turn Stealth Mode on.
+function stealthMintSection(stealth) {
+  if (!stealth) return '';
+  const minted = (stealth.mints || []).map((m) => `<p>MT4 account <b>${esc(String(m.account))}</b><br><code>${esc(m.token)}</code></p>`).join('');
+  const err = stealth.error ? `<p class="form-hint" style="color:#b00">${esc(stealth.error)}</p>` : '';
+  if (!stealth.entitled) {
+    return `
+  <h3>Stealth Mode</h3>
+  <p>Stealth Mode: your stop loss and take-profit levels never reach your broker — the robot holds them and closes the trade itself.</p>
+  ${stealth.buyForm || ''}
+  ${err}`;
+  }
+  const atCap = (stealth.mints || []).length >= 3;
+  return `
+  <h3>Stealth Mode — your token</h3>
+  <p>Enter your MT4 account number and your Stealth token is created here on the spot. Paste it into the robot's Stealth Token setting and turn Stealth Mode on.</p>
+  ${minted}
+  ${atCap
+    ? '<p class="fine">Your Bridge licence covers up to three MT4 accounts — all three are set.</p>'
+    : `<form method="post" action="${esc(stealth.formAction)}">
+    <input type="text" name="account" placeholder="Your MT4 account number" inputmode="numeric" required>
+    <button type="submit" class="btn btn-gold">Create my Stealth token</button>
+  </form>
+  <p class="fine">Your Bridge licence covers up to three MT4 accounts — you can create a token for each one.</p>`}
+  ${err}`;
+}
+
+function indicatorDownloadPage({ order, stealth }) {
   if (!order) {
     return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match a paid indicator order. If you paid, check your confirmation email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -1355,6 +1413,7 @@ function indicatorDownloadPage({ order }) {
   <h2>Your indicator download</h2>
   <p><b>${esc(product ? product.name : order.product)}</b> — paid $${(order.amount_cents / 100).toFixed(2)} on ${fmtTime(order.paid_at || order.created_at)}</p>
   ${blocks}
+  ${stealthMintSection(stealth)}
   <h3>Install in MetaTrader 4</h3>
   <ol>
     <li>Unzip the package, then copy the indicator file into your MT4 <b>MQL4/Indicators</b> folder.</li>
@@ -1372,7 +1431,7 @@ function indicatorDownloadPage({ order }) {
 // its contents. The robot file is NOT in the package — it is compiled
 // for the member's own MT4 account numbers and emailed (that standing
 // line is the last of the package contents below).
-function memberBridgeDownloadPage({ subscriber }) {
+function memberBridgeDownloadPage({ subscriber, stealth }) {
   if (!subscriber) {
     return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match an active 4xPulse Monthly Subscription. If you are a subscriber, check your welcome email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -1384,6 +1443,8 @@ function memberBridgeDownloadPage({ subscriber }) {
   <p><b>${esc(product.name)}</b> — included with your 4xPulse Monthly Subscription while it is active.</p>
   <p><b><a href="/bridge/${esc(subscriber.access_token)}/download">${esc(pkg.filename)}</a></b></p>
   <ul>${items}</ul>
+  ${stealthMintSection(stealth)}
+  ${stealth ? '<p class="fine">Stealth Mode is free while your membership runs. A new token is created for each membership month.</p>' : ''}
   <p class="fine">Full steps are in the Customer install guide (PDF) inside the package.</p>
   <p class="fine">Copyright (C) 2026 DEUS. All rights reserved. Licensed for your own use only.</p>
   <p><a href="/">← Back to Forex Pulse</a></p>
@@ -1430,4 +1491,24 @@ function courseDownloadPage({ order }) {
 </section>`);
 }
 
-module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc };
+// Result page for the Owner Stealth mint box (owner order 2026-12-28):
+// shows the one token the Owner just minted for a customer account.
+// Owner-session only (the route is requireOwner); the token is never
+// stored or logged — it is recomputed from the account on demand.
+function ownerStealthMintPage({ account, kind, expiry, token, error }) {
+  if (error || !token) {
+    return layout('Stealth token', `<section class="card narrow"><h2>Stealth token</h2><p>${esc(error || 'Could not mint that token.')}</p><p><a href="/owner">← Back to Owner</a></p></section>`);
+  }
+  const kindLabel = kind === 'M'
+    ? `Member token — last valid month ${esc(String(expiry))}`
+    : 'Purchase token — never expires';
+  return layout('Stealth token', `<section class="card narrow">
+  <h2>Stealth token minted</h2>
+  <p>MT4 account <b>${esc(String(account))}</b> — ${kindLabel}</p>
+  <p><code>${esc(token)}</code></p>
+  <p class="fine">Send this token to the customer. They paste it into the robot's Stealth Token setting and turn Stealth Mode on.</p>
+  <p><a href="/owner">← Back to Owner</a></p>
+</section>`);
+}
+
+module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc };

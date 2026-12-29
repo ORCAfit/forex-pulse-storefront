@@ -88,6 +88,24 @@ const PRODUCTS = {
       'Your account-locked robot file (.ex4) is compiled for your own MT4 account numbers and emailed to you after checkout — reply to your receipt with your account number',
     ],
   },
+  stealth: {
+    id: 'stealth',
+    name: 'Stealth Mode — Bridge Add-On',
+    code: 'STEALTH-MT4-001',
+    priceCents: 9900,
+    priceLabel: '$99',
+    // No package file: this add-on delivers nothing downloadable. The
+    // deliverable is the buyer's Stealth token, minted on their Bridge
+    // download page (they enter their MT4 account number and the token
+    // is created there). file stays null so no download route can ever
+    // serve anything for this product, and productDownloads() below
+    // returns no packages for it.
+    file: null,
+    contents: [
+      'Stealth Mode activation for one Bridge licence (up to three MT4 account numbers)',
+      'Your Stealth token is created on your Bridge download page — enter your MT4 account number there after payment',
+    ],
+  },
 };
 
 // The single-indicator products, in display order.
@@ -101,6 +119,9 @@ function productDownloads(product) {
       { productId: 'fbpi', filename: PRODUCTS.fbpi.file },
     ];
   }
+  // A product with no package file (the Stealth add-on) delivers no
+  // downloads — its deliverable is a token minted on a web page.
+  if (!product.file) return [];
   return [{ productId: product.id, filename: product.file }];
 }
 

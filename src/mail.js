@@ -169,6 +169,14 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       <h3 style="color:#b8860b">Included with your membership: the 4xPulse MT4 Bridge</h3>
       <p>The 4xPulse MT4 Bridge is free with your subscription while it is active. Download the package here: <a href="${bridgeUrl}">${bridgeUrl}</a></p>
       <p>Your account-locked robot file (.ex4) is compiled for your own MT4 account numbers and emailed to you — reply to this email with your account number.</p>` : '';
+  // Stealth Mode block (owner order 2026-12-28): rides under the
+  // Bridge block — the member token is minted on the same Bridge
+  // download page the block above links to.
+  const bridgeStealth = bridgeUrl ? `
+      <h3 style="color:#b8860b">Included with your membership: Stealth Mode</h3>
+      <p>Your membership includes Stealth Mode, free while your membership runs. With it on, your stop loss and take-profit levels are never sent to your broker — the robot holds them on your machine and closes the trade itself when the price reaches them. It starts off; turn it on whenever you want it.</p>
+      <p>Get your token on your Bridge download page: enter your MT4 account number and your Stealth token is created there. Paste it into the robot's Stealth Token setting and turn Stealth Mode on. A new token is created for each membership month.</p>
+      <p>The warning: while Stealth Mode is on, your stop lives in the robot, not at the broker. If your MT4 or your computer is off when the price reaches your stop, nothing closes the trade. Keep MT4 running while a stealth trade is open.</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your subscription is active</h2>
@@ -177,6 +185,7 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       <p><b>Your personal subscriber link</b> (keep it private — anyone with it sees your unlocked signals):<br><a href="${subscriberLink}">${subscriberLink}</a><br>Open it once and this device will show every signal unlocked while your subscription is active.</p>
       ${bonus}
       ${bridge}
+      ${bridgeStealth}
       <p>Manage or cancel your subscription any time here: <a href="${manageUrl}">${manageUrl}</a></p>
       <p style="color:#666;font-size:13px">Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk.</p>
       <p>— Forex Pulse</p>
@@ -195,11 +204,20 @@ async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calcul
 // zip package(s). Same SMTP / not-configured behaviour as signals.
 // `packages` is [{ productId, filename, items }] from
 // indicators.packageContents() — one entry per zip the order delivers.
-function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages }) {
+function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages, bridgeStealth }) {
   const blocks = packages.map((pkg) => {
     const items = pkg.items.map((it) => `<li>${it}</li>`).join('');
     return `<p><b>${pkg.filename}</b></p><ul>${items}</ul>`;
   }).join('');
+  // Stealth Mode offer block (owner-approved copy, 2026-12-28): only
+  // on the Bridge package email (the caller sets bridgeStealth for a
+  // bridge order). The token itself is minted on the buyer's Bridge
+  // download page after the $99 add-on payment — never in an email.
+  const stealth = bridgeStealth ? `
+      <h3 style="color:#b8860b">Add Stealth Mode to your Bridge — $99, one time</h3>
+      <p>With Stealth Mode on, your stop loss and your take-profit levels are never sent to your broker. Your robot keeps the levels on your own machine and closes the trade itself when the price reaches them. Your broker sees the trade — it never sees where your stop or your targets sit.</p>
+      <p>One warning, plainly: while Stealth Mode is on, your stop lives in the robot, not at the broker. If your MT4 or your computer is off when the price reaches your stop, nothing closes the trade. Keep your MT4 running while a stealth trade is open.</p>
+      <p>After your $99 payment, go to your Bridge download page and enter your MT4 account number — your Stealth token is created there on the spot. Paste it into the robot's Stealth Token setting and turn Stealth Mode on.</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your indicator download</h2>
@@ -208,6 +226,7 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
       <p><b>${productName}</b></p>
       ${blocks}
       <p>Download it any time here: <a href="${downloadUrl}">${downloadUrl}</a></p>
+      ${stealth}
       <p><b>Install it in MetaTrader 4:</b></p>
       <ol>
         <li>Unzip the package, then copy the indicator file into your MT4 <b>MQL4/Indicators</b> folder.</li>
@@ -219,11 +238,11 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
     </div>`;
 }
 
-async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLabel, downloadUrl, packages }) {
+async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLabel, downloadUrl, packages, bridgeStealth }) {
   return sendMailWithFallback({
     to: buyerEmail,
     subject: `Forex Pulse — your ${productName} download`,
-    html: indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages }),
+    html: indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages, bridgeStealth }),
   });
 }
 

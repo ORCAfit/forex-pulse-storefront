@@ -45,7 +45,7 @@ db.exec(`
   );
   CREATE TABLE IF NOT EXISTS indicator_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle','bridge')),
+    product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle','bridge','stealth')),
     buyer_name TEXT NOT NULL,
     buyer_email TEXT NOT NULL,
     access_token TEXT NOT NULL UNIQUE,
@@ -66,6 +66,23 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_orders_buyer_email ON orders(buyer_email);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
   CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
+  -- Stealth Mode token mints (2026-12-28): one row per MT4 account
+  -- number a buyer or member has minted a Stealth token for, from
+  -- their download page. The token itself is a pure checksum and is
+  -- recomputed on every page render — only the account is recorded,
+  -- never the token. kind 'P' = $99 purchase entitlement (keyed by
+  -- the buyer's email), 'M' = membership (keyed by the member's
+  -- email). The Bridge licence covers up to three accounts; the
+  -- routes enforce that cap against these rows.
+  CREATE TABLE IF NOT EXISTS stealth_mints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    buyer_email TEXT NOT NULL,
+    account INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('P','M')),
+    created_at TEXT NOT NULL,
+    UNIQUE (buyer_email, account, kind)
+  );
+  CREATE INDEX IF NOT EXISTS idx_stealth_mints_email ON stealth_mints(buyer_email, kind);
   -- Course orders ("20 Pips a Day — The 4xPulse D1 Method Course",
   -- $97 one-time; owner-approved package 2026-12-23): separate from
   -- signal and indicator orders, same shape as indicator_orders. One
@@ -283,6 +300,43 @@ db.exec(`
       CREATE TABLE indicator_orders_new (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle','bridge')),
+        buyer_name TEXT NOT NULL,
+        buyer_email TEXT NOT NULL,
+        access_token TEXT NOT NULL UNIQUE,
+        stripe_session_id TEXT,
+        stripe_payment_intent TEXT,
+        amount_cents INTEGER NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'usd',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','failed')),
+        email_status TEXT NOT NULL DEFAULT 'pending' CHECK (email_status IN ('pending','sent','failed','not_configured')),
+        email_error TEXT,
+        created_at TEXT NOT NULL,
+        paid_at TEXT
+      );
+      INSERT INTO indicator_orders_new (id, product, buyer_name, buyer_email, access_token, stripe_session_id, stripe_payment_intent, amount_cents, currency, status, email_status, email_error, created_at, paid_at)
+        SELECT id, product, buyer_name, buyer_email, access_token, stripe_session_id, stripe_payment_intent, amount_cents, currency, status, email_status, email_error, created_at, paid_at FROM indicator_orders;
+      DROP TABLE indicator_orders;
+      ALTER TABLE indicator_orders_new RENAME TO indicator_orders;
+      CREATE INDEX IF NOT EXISTS idx_indicator_orders_token ON indicator_orders(access_token);
+      CREATE INDEX IF NOT EXISTS idx_indicator_orders_session ON indicator_orders(stripe_session_id);
+      COMMIT;
+    `);
+  }
+}
+
+// --- Stealth add-on product in indicator_orders (2026-12-28) --------------
+// Stealth Mode (product 'stealth', the $99 Bridge add-on) also sells
+// through the indicator order flow; the table CHECK must allow it or
+// the order insert is rejected and checkout can never start. Same
+// one-time guarded rebuild as the Bridge widening above.
+{
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='indicator_orders'").get();
+  if (row && row.sql && !row.sql.includes("'stealth'")) {
+    db.exec(`
+      BEGIN;
+      CREATE TABLE indicator_orders_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product TEXT NOT NULL CHECK (product IN ('flr','fbpi','bundle','bridge','stealth')),
         buyer_name TEXT NOT NULL,
         buyer_email TEXT NOT NULL,
         access_token TEXT NOT NULL UNIQUE,
@@ -1048,6 +1102,40 @@ function listIndicatorOrders() {
   return db.prepare('SELECT * FROM indicator_orders ORDER BY created_at DESC').all();
 }
 
+// --- Stealth Mode tokens (2026-12-28) --------------------------------------
+// The $99 Stealth add-on is an ordinary indicator order with product
+// 'stealth'; a PAID one is the purchase entitlement for the buyer
+// email (case-insensitive — the buyer may type a different case at
+// the add-on checkout than at the Bridge checkout).
+function hasPaidStealthOrder(email) {
+  if (!email) return false;
+  const row = db.prepare(
+    "SELECT id FROM indicator_orders WHERE product = 'stealth' AND status = 'paid' AND lower(buyer_email) = lower(?) LIMIT 1"
+  ).get(String(email).trim());
+  return !!row;
+}
+
+// Record one minted Stealth account (idempotent per email+account+
+// kind). Only the account number is stored — the token is a pure
+// checksum, recomputed from the account on every page render.
+function addStealthMint({ buyerEmail, account, kind }) {
+  const ts = nowIso();
+  db.prepare(
+    'INSERT OR IGNORE INTO stealth_mints (buyer_email, account, kind, created_at) VALUES (?,?,?,?)'
+  ).run(String(buyerEmail).trim().toLowerCase(), account, kind, ts);
+  return listStealthMints(buyerEmail, kind);
+}
+
+// The accounts minted for an email + kind, oldest first:
+// [{ account, created_at }]. The routes cap this at three accounts
+// (the Bridge licence covers up to three MT4 accounts).
+function listStealthMints(buyerEmail, kind) {
+  if (!buyerEmail) return [];
+  return db.prepare(
+    'SELECT account, created_at FROM stealth_mints WHERE lower(buyer_email) = lower(?) AND kind = ? ORDER BY created_at ASC, id ASC'
+  ).all(String(buyerEmail).trim(), kind);
+}
+
 // --- Course orders ($97 course package; separate from signal and
 // indicator orders, same lifecycle: pending -> paid, delivery email
 // status tracked on the row) -------------------------------------------
@@ -1472,6 +1560,7 @@ module.exports = {
   createIndicatorOrder, getIndicatorOrder, getIndicatorOrderByToken,
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,
+  hasPaidStealthOrder, addStealthMint, listStealthMints,
   createCourseOrder, getCourseOrder, getCourseOrderByToken,
   getCourseOrderBySession, setCourseOrderSession, markCourseOrderPaid,
   setCourseOrderEmailStatus, listCourseOrders, deleteCourseOrder,
