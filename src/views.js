@@ -691,7 +691,7 @@ function bridgeSection(avail) {
     <li>Two built-in methods: the D1 Starter builds the plan from yesterday's candle; the 20-Pip Target sets size, stop and target for you</li>
     <li>Works with a server or with NO server — the direct-folder way needs nothing but the page and MT4</li>
     <li>Licensed to your own MT4 accounts (up to three) — the robot file is made for you and starts on no one else's account</li>
-    <li>Stealth Mode: your stop loss and take-profit levels never reach your broker — the robot holds them and closes the trade itself. Add it for $99, or free with membership.</li>
+    <li style="color:#00ff00">Stealth Mode: your stop loss and take-profit levels never reach your broker — the robot holds them and closes the trade itself. Add it for $99, or free with membership.</li>
   </ul>
   <div class="ind-grid">
     <article class="ind-card">
