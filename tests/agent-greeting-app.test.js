@@ -122,3 +122,9 @@ test('client: the assistant chips include the Bridge question (owner order 2026-
   const out = agent.answer('what is the mt4 bridge', ip());
   assert.ok(out.reply.includes('4xPulse MT4 Bridge'), 'the assistant can explain the Bridge');
 });
+
+test('the Bridge introduction ends with the Stealth Mode line from the Bridge card (owner order 2026-12-29)', () => {
+  const out = agent.answer('what is the mt4 bridge', ip());
+  assert.ok(out.reply.endsWith('Stealth Mode: your stop loss and take-profit levels never reach your broker — the robot holds them and closes the trade itself. Add it for $99, or free with membership.'),
+    'bridge reply ends with the card\'s Stealth Mode wording');
+});
