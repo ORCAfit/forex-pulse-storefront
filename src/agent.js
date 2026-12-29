@@ -249,7 +249,7 @@ const TUTORIAL_LESSONS = [
   {
     n: 9,
     title: 'Start with the daily chart',
-    body: 'Quick lesson I wish someone gave me early: Start with the DAILY chart. Always. The D1 trend tells you the direction that matters. H4 and H1 are only for refining an entry that already agrees with D1, never for fighting it. My daily routine: 1. Mark yesterday\'s high and low. 2. Note the D1 trend in one sentence. 3. Wait for price to come to a level. Do not chase it. Plan for success, succeed because you planned it. Trading Forex carries risk. This is analysis, not financial advice.',
+    body: 'Quick lesson I wish someone gave me early: Start with the DAILY chart. Always. The D1 trend tells you the direction that matters. H4 and H1 are only for refining an entry that already agrees with D1, never for fighting it. My daily routine: 1. Mark yesterday\'s high and low. 2. Note the D1 trend in one sentence. 3. Wait for price to come to a level. Do not chase it. Plan for success, succeed because you planned it. Trading Forex carries risk. This is analysis, not financial advice. See Forex 5PM Rule in members service board.',
     next: 'That is the whole tutorial — all 9 lessons. The Forex Signals section on this page shows today\'s D1 signals at $20 each, and the MT4 Indicators section has FLR and FBPI if you want tools for your charts.',
   },
 ];
