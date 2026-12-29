@@ -254,7 +254,15 @@ const TUTORIAL_LESSONS = [
   },
 ];
 
-function tutorialReply(lesson) {
+function tutorialReply(lesson, listen) {
+  // Listen-through mode (owner order 2026-12-29): when the visitor is
+  // hearing the spoken tutorial, the lessons play straight through from
+  // lesson 1 to lesson 9 — no "type lesson N to continue" tail. The
+  // next lesson's own header announces it. Lesson 9 keeps its closing
+  // pointer either way. Typed single-lesson requests keep the tail.
+  if (listen && lesson.n < TUTORIAL_LESSONS.length) {
+    return `Lesson ${lesson.n} — ${lesson.title}. ${lesson.body}`;
+  }
   return `Lesson ${lesson.n} — ${lesson.title}. ${lesson.body} ${lesson.next}`;
 }
 
@@ -278,6 +286,7 @@ const TUTORIAL_TOPICS = TUTORIAL_LESSONS.map((lesson) => ({
   id: `tutorial-lesson-${lesson.n}`,
   keys: TUTORIAL_KEYS[lesson.n],
   reply: tutorialReply(lesson),
+  lesson,
 }));
 TUTORIAL_TOPICS.push({
   id: 'tutorial-start',
@@ -290,6 +299,7 @@ TUTORIAL_TOPICS.push({
   id: 'tutorial-listen',
   keys: ['listen to the spoken tutorial', 'spoken walkthrough', 'spoken tutorial', 'start the spoken tutorial', 'hear the tutorial', 'talk me through it'],
   reply: tutorialReply(TUTORIAL_LESSONS[0]),
+  lesson: TUTORIAL_LESSONS[0],
 });
 TUTORIAL_TOPICS.push({
   id: 'tutorial-read',
@@ -439,8 +449,17 @@ function answer(message, ip, options) {
     // line when the client reports the app installed (standalone
     // mode or the installed flag) or the line already heard once in
     // this browser.
-    const reply = topic.id === 'greeting' && (opts.appInstalled || opts.appLineHeard) ? GREETING_BASE : topic.reply;
-    return { status: 200, reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null, scrollTo: topic.scrollTo || null };
+    let reply = topic.id === 'greeting' && (opts.appInstalled || opts.appLineHeard) ? GREETING_BASE : topic.reply;
+    // Listen-through: the client flags the spoken-tutorial flow, the
+    // lesson reply drops its type-to-continue tail, and the result
+    // carries which lesson this is so the client can fetch the next
+    // one the moment this one finishes speaking.
+    let tutorial = null;
+    if (opts.listen && topic.lesson) {
+      reply = tutorialReply(topic.lesson, true);
+      tutorial = { n: topic.lesson.n, total: TUTORIAL_LESSONS.length };
+    }
+    return { status: 200, reply, contactIntent: isContactIntent(msg), unanswered: false, leadContact: null, scrollTo: topic.scrollTo || null, tutorial };
   }
   return { status: 200, reply: FALLBACK_REPLY, contactIntent: isContactIntent(msg), unanswered: true, leadContact: null };
 }

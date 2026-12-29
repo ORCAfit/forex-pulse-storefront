@@ -513,6 +513,15 @@
     ];
     var greeted = false;
     var greetingSpoken = false;
+    // Listen-through (owner order 2026-12-29): the spoken tutorial
+    // plays straight through from lesson 1 to lesson 9 — when one
+    // lesson finishes speaking, the next is fetched automatically.
+    // Any other message, closing the panel, or turning the voice off
+    // ends the run.
+    var listenThrough = false;
+    var pendingNextLesson = 0;
+    var listenTimer = null;
+    var wasSpeaking = false;
 
     // --- Voice: paid ElevenLabs voice first, browser speech as fallback ---
     // Speech input (SpeechRecognition) is built into the browser. For
@@ -588,6 +597,27 @@
         stateEl.textContent = on ? 'Speaking…' : (listening ? 'Listening…' : 'Ready to help');
         stateEl.classList.toggle('speaking', !!on);
       }
+      var was = wasSpeaking;
+      wasSpeaking = !!on;
+      if (was && !on) onSpeechEnded();
+    }
+
+    // A spoken reply just finished. In listen-through mode that is
+    // the cue to fetch the next lesson, after a short breath.
+    function onSpeechEnded() {
+      if (!listenThrough || !pendingNextLesson) return;
+      var next = pendingNextLesson;
+      pendingNextLesson = 0;
+      listenTimer = setTimeout(function () {
+        listenTimer = null;
+        if (listenThrough && !panel.hidden) send('lesson ' + next, { listen: true });
+      }, 700);
+    }
+
+    function cancelListenThrough() {
+      listenThrough = false;
+      pendingNextLesson = 0;
+      if (listenTimer) { clearTimeout(listenTimer); listenTimer = null; }
     }
 
     function setVoiceOn(on) {
@@ -739,6 +769,7 @@
     }
 
     function stopSpeaking() {
+      cancelListenThrough();
       stopPaidAudio();
       if (synth) { try { synth.cancel(); } catch (err) {} }
       setSpeaking(false);
@@ -887,18 +918,25 @@
     });
     if (closeBtn) closeBtn.addEventListener('click', closePanel);
 
-    async function send(text) {
+    async function send(text, opts) {
       var q = (text || '').trim();
       if (!q) return;
+      // The spoken-tutorial start (chip, typed, or spoken into the
+      // mic) turns listen-through on; a chained lesson fetch keeps it
+      // on; anything else turns it off.
+      var listenReq = !!((opts && opts.listen) || /spoken tutorial|spoken walkthrough/.test(q.toLowerCase()));
+      if (listenReq) listenThrough = true; else cancelListenThrough();
       if (panel.hidden) openPanel();
-      addMsg(q, 'user');
+      // A chained lesson fetch is the assistant continuing, not the
+      // visitor typing — no "lesson N" bubble from the visitor's side.
+      if (!(opts && opts.listen)) addMsg(q, 'user');
       input.value = '';
       var typing = addMsg('…', 'agent typing');
       try {
         var res = await fetch('/api/agent/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: q, appInstalled: agentAppInstalled(), appLineHeard: agentAppLineHeard() }),
+          body: JSON.stringify({ message: q, appInstalled: agentAppInstalled(), appLineHeard: agentAppLineHeard(), listen: listenThrough }),
         });
         var data = await res.json();
         typing.remove();
@@ -916,7 +954,13 @@
             var written = document.getElementById('tutorial-written');
             if (written) written.open = true;
           }
-          speak(data.reply);
+          var spokeReply = speak(data.reply);
+          // Listen-through: arm the next lesson; onSpeechEnded fires
+          // it when this lesson's voice finishes. Lesson 9 ends the run.
+          if (listenThrough && data.tutorial && spokeReply) {
+            if (data.tutorial.n < data.tutorial.total) pendingNextLesson = data.tutorial.n + 1;
+            else listenThrough = false;
+          }
         } else {
           var errMsg = data.error || 'Sorry — I couldn\'t answer that. Please try again.';
           addMsg(errMsg, 'agent');

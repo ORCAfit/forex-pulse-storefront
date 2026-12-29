@@ -109,7 +109,7 @@ test('server: /api/agent/chat passes both client flags to the agent', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   assert.ok(src.includes('req.body.appInstalled === true'), 'appInstalled read from the request');
   assert.ok(src.includes('req.body.appLineHeard === true'), 'appLineHeard read from the request');
-  assert.ok(src.includes('agent.answer(message, req.ip, { appInstalled, appLineHeard })'),
+  assert.ok(src.includes('agent.answer(message, req.ip, { appInstalled, appLineHeard, listen })'),
     'both flags handed to agent.answer');
 });
 
@@ -127,4 +127,29 @@ test('the Bridge introduction ends with the Stealth Mode line from the Bridge ca
   const out = agent.answer('what is the mt4 bridge', ip());
   assert.ok(out.reply.endsWith('Stealth Mode: your stop loss and take-profit levels never reach your broker — the robot holds them and closes the trade itself. Add it for $99, or free with membership.'),
     'bridge reply ends with the card\'s Stealth Mode wording');
+});
+
+test('listen-through: spoken tutorial lessons carry no type-to-continue tail (owner order 2026-12-29)', () => {
+  const start = agent.answer('listen to the spoken tutorial', ip(), { listen: true });
+  assert.deepEqual(start.tutorial, { n: 1, total: 9 });
+  assert.ok(!start.reply.includes('Type "lesson 2"'), 'lesson 1 listen reply has no typing tail');
+  const two = agent.answer('lesson 2', ip(), { listen: true });
+  assert.deepEqual(two.tutorial, { n: 2, total: 9 });
+  assert.ok(two.reply.startsWith('Lesson 2 —'), 'lesson 2 header intact');
+  assert.ok(!two.reply.includes('Type "lesson 3"'), 'lesson 2 listen reply has no typing tail');
+  const nine = agent.answer('lesson 9', ip(), { listen: true });
+  assert.deepEqual(nine.tutorial, { n: 9, total: 9 });
+  assert.ok(nine.reply.includes('That is the whole tutorial'), 'lesson 9 keeps its closing pointer');
+  // Typed flow unchanged: no flag, tail present, no tutorial marker.
+  const typed = agent.answer('lesson 2', ip());
+  assert.ok(typed.reply.includes('Type "lesson 3"'), 'typed lesson keeps the tail');
+  assert.equal(typed.tutorial, null);
+});
+
+test('client: listen-through chaining is wired in the widget', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  assert.ok(src.includes('listen: listenThrough'), 'chat request carries the listen flag');
+  assert.ok(src.includes('pendingNextLesson = data.tutorial.n + 1'), 'next lesson armed from the reply marker');
+  assert.ok(src.includes("send('lesson ' + next, { listen: true })"), 'speech end fetches the next lesson');
+  assert.ok(src.includes('function cancelListenThrough()'), 'the run can be cancelled');
 });

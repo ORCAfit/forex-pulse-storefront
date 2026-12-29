@@ -549,7 +549,10 @@ app.post('/api/agent/chat', (req, res) => {
   // assistant never pitches the app twice.
   const appInstalled = !!(req.body && req.body.appInstalled === true);
   const appLineHeard = !!(req.body && req.body.appLineHeard === true);
-  const out = agent.answer(message, req.ip, { appInstalled, appLineHeard });
+  // Listen-through: the client flags the spoken-tutorial flow so the
+  // lessons play straight through (see src/agent.js tutorialReply).
+  const listen = !!(req.body && req.body.listen === true);
+  const out = agent.answer(message, req.ip, { appInstalled, appLineHeard, listen });
   if (out.status === 429) return res.status(429).json({ error: out.reply });
   if (out.leadContact) {
     try {
@@ -564,6 +567,7 @@ app.post('/api/agent/chat', (req, res) => {
   // the frontend to scroll the page to a section and open it.
   const chatOut = { reply: out.reply, suggestions: agent.SUGGESTIONS };
   if (out.scrollTo) chatOut.scrollTo = out.scrollTo;
+  if (out.tutorial) chatOut.tutorial = out.tutorial;
   res.json(chatOut);
 });
 
