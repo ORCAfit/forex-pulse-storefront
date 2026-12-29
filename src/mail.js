@@ -160,7 +160,7 @@ async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calcu
 // with the membership, owner order 2026-12-28), and the manage/cancel
 // link (Stripe's hosted customer portal, through this site's
 // redirect). Same SMTP behaviour as every other send here.
-function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl }) {
+function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl }) {
   const bonus = calculatorUrl ? `
       <h3 style="color:#b8860b">Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
       <p>Your subscription includes the Forex Pulse Profit Calculator free — a $49 value, the same bonus a first $20 signal purchase earns. Download it here: <a href="${calculatorUrl}">${calculatorUrl}</a></p>
@@ -177,6 +177,13 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       <p>Your membership includes Stealth Mode, free while your membership runs. With it on, your stop loss and take-profit levels are never sent to your broker — the robot holds them on your machine and closes the trade itself when the price reaches them. It starts off; turn it on whenever you want it.</p>
       <p>Get your token on your Bridge download page: enter your MT4 account number and your Stealth token is created there. Paste it into the robot's Stealth Token setting and turn Stealth Mode on. A new token is created for each membership month.</p>
       <p>The warning: while Stealth Mode is on, your stop lives in the robot, not at the broker. If your MT4 or your computer is off when the price reaches your stop, nothing closes the trade. Keep MT4 running while a stealth trade is open.</p>` : '';
+  // Forex 5 PM Rule board block (owner order 2026-12-29): rides
+  // under the Bridge blocks — the board lives under the same member
+  // token, at /bridge/<token>/board.
+  const board = boardUrl ? `
+      <h3 style="color:#b8860b">Included with your membership: the Forex 5 PM Rule board</h3>
+      <p>Every session day, work your board before the 6 PM signals post: read each of the 16 family members — its key levels, its setup, its direction — and check it off. No signal is called until all 16 family members are read. Your board is here: <a href="${boardUrl}">${boardUrl}</a></p>
+      <p>Your board saves to your membership, so it opens with your entries on any device.</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your subscription is active</h2>
@@ -186,17 +193,18 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       ${bonus}
       ${bridge}
       ${bridgeStealth}
+      ${board}
       <p>Manage or cancel your subscription any time here: <a href="${manageUrl}">${manageUrl}</a></p>
       <p style="color:#666;font-size:13px">Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk.</p>
       <p>— Forex Pulse</p>
     </div>`;
 }
 
-async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl, bridgeUrl }) {
+async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl }) {
   return sendMailWithFallback({
     to: buyerEmail,
     subject: 'Forex Pulse — your 4xPulse Monthly Subscription is active',
-    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl }),
+    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl }),
   });
 }
 

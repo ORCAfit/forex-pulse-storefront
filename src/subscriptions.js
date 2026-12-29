@@ -54,6 +54,7 @@ function createSubscriptionService({ db, mail }) {
   const manageLink = (sub) => `${BASE_URL}/subscription/manage/${sub.access_token}`;
   const calculatorLink = (sub) => `${BASE_URL}/calculator/${sub.access_token}`;
   const bridgeLink = (sub) => `${BASE_URL}/bridge/${sub.access_token}`;
+  const boardLink = (sub) => `${BASE_URL}/bridge/${sub.access_token}/board`;
 
   // The welcome email: personal link + (when granted) the calculator
   // link + the Bridge download link + the manage/cancel link. Sent
@@ -69,6 +70,7 @@ function createSubscriptionService({ db, mail }) {
       subscriberLink: subscriberLink(subscriber),
       calculatorUrl: subscriber.calculator_granted ? calculatorLink(subscriber) : null,
       bridgeUrl: bridgeLink(subscriber),
+      boardUrl: boardLink(subscriber),
       manageUrl: manageLink(subscriber),
     });
     if (result.sent) return db.setSubscriberWelcomeEmailStatus(subscriber.id, 'sent');
@@ -202,7 +204,7 @@ function createSubscriptionService({ db, mail }) {
   // src/tp3-recommendation.js and never calls into this module.
 
   return {
-    subscriberLink, manageLink, calculatorLink, bridgeLink,
+    subscriberLink, manageLink, calculatorLink, bridgeLink, boardLink,
     sendWelcome, activateFromCheckout,
     handleSubscriptionUpdated, handleSubscriptionDeleted, handleInvoicePaymentFailed,
     deliverSignalToSubscribers,

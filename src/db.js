@@ -83,6 +83,22 @@ db.exec(`
     UNIQUE (buyer_email, account, kind)
   );
   CREATE INDEX IF NOT EXISTS idx_stealth_mints_email ON stealth_mints(buyer_email, kind);
+  -- Member 5 PM Rule boards (owner order 2026-12-29): one row per
+  -- subscriber per session date — the member's own Forex 5 PM Rule
+  -- board for that day (the 16 pairs' direction / key levels / setup /
+  -- read state) as JSON. Saved on the site against the membership so
+  -- the board opens with the member's entries on any device that
+  -- opens their personal link. Access is never read from this table:
+  -- the routes re-check the subscription on every hit, exactly like
+  -- the member Bridge page.
+  CREATE TABLE IF NOT EXISTS member_boards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subscriber_id INTEGER NOT NULL,
+    board_date TEXT NOT NULL,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (subscriber_id, board_date)
+  );
   -- Robot build jobs (auto-compile delivery, owner order 2026-12-28):
   -- a Bridge buyer or member enters their MT4 account numbers (up to
   -- three) on their download page / Bridge page, and one row here is
@@ -1154,6 +1170,28 @@ function addStealthMint({ buyerEmail, account, kind }) {
   return listStealthMints(buyerEmail, kind);
 }
 
+// --- Member 5 PM Rule boards (owner order 2026-12-29) ----------------------
+// One member's board for one session date, as the parsed entries
+// object ({ PAIR: { dir, levels, setup, read } }) or null when the
+// member has not saved that day yet. The routes sanitize the entries
+// before saving, so what is stored is always the clean shape.
+function getMemberBoard(subscriberId, boardDate) {
+  const row = db.prepare(
+    'SELECT data FROM member_boards WHERE subscriber_id = ? AND board_date = ?'
+  ).get(subscriberId, boardDate);
+  if (!row) return null;
+  try { return JSON.parse(row.data); } catch (_) { return null; }
+}
+
+// Save (or replace) one member's board for one session date.
+function saveMemberBoard(subscriberId, boardDate, entries) {
+  db.prepare(
+    `INSERT INTO member_boards (subscriber_id, board_date, data, updated_at) VALUES (?,?,?,?)
+     ON CONFLICT(subscriber_id, board_date) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+  ).run(subscriberId, boardDate, JSON.stringify(entries || {}), nowIso());
+  return getMemberBoard(subscriberId, boardDate);
+}
+
 // The accounts minted for an email + kind, oldest first:
 // [{ account, created_at }]. The routes cap this at three accounts
 // (the Bridge licence covers up to three MT4 accounts).
@@ -1663,6 +1701,7 @@ module.exports = {
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,
   hasPaidStealthOrder, addStealthMint, listStealthMints,
+  getMemberBoard, saveMemberBoard,
   queueRobotBuild, getRobotBuild, getLatestRobotBuild,
   listQueuedRobotBuilds, listRobotBuilds, completeRobotBuild, failRobotBuild,
   createCourseOrder, getCourseOrder, getCourseOrderByToken,

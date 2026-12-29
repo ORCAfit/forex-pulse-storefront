@@ -1425,6 +1425,61 @@ app.get('/bridge/:token/download', (req, res) => {
   });
 });
 
+// --- member Forex 5 PM Rule board (token-gated, subscription re-checked) --
+// Owner order 2026-12-29: the Forex 5 PM Rule board is a member
+// benefit on the same rails as the Bridge page — an active
+// subscriber's personal token opens it, re-checked on every hit
+// (page and data alike); anyone else gets the not-found page / 404.
+// The board holds the member's OWN reads (direction, key levels,
+// setup, read state for the 16 pairs) for one session date per row
+// in member_boards; it never shows another member's board or the
+// owner's. Entries are sanitized here before saving: only the 16
+// pairs, only the three directions, short text fields, and a pair
+// counts as read only with a direction, levels and a setup present.
+const BOARD_PAIRS = views.BOARD_PAIRS;
+function boardDateOk(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+}
+function sanitizeBoardEntries(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const pair of BOARD_PAIRS) {
+    const e = input[pair];
+    if (!e || typeof e !== 'object') continue;
+    const dir = ['BUY', 'SELL', 'NO TRADE'].includes(e.dir) ? e.dir : '';
+    const levels = String(e.levels || '').slice(0, 200);
+    const setup = String(e.setup || '').slice(0, 200);
+    const read = e.read === true && dir !== '' && levels.trim() !== '' && setup.trim() !== '';
+    out[pair] = { dir, levels, setup, read };
+  }
+  return out;
+}
+
+app.get('/bridge/:token/board', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) {
+    return res.status(404).send(views.memberBoardPage({ subscriber: null }));
+  }
+  res.send(views.memberBoardPage({ subscriber: sub }));
+});
+
+app.get('/bridge/:token/board/data', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) return res.status(404).json({ error: 'not_found' });
+  const date = req.query.date;
+  if (!boardDateOk(date)) return res.status(400).json({ error: 'bad_date' });
+  res.json({ date, entries: db.getMemberBoard(sub.id, date) || {} });
+});
+
+app.post('/bridge/:token/board/data', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) return res.status(404).json({ error: 'not_found' });
+  const body = req.body || {};
+  if (!boardDateOk(body.date)) return res.status(400).json({ error: 'bad_date' });
+  const saved = db.saveMemberBoard(sub.id, body.date, sanitizeBoardEntries(body.entries));
+  res.json({ date: body.date, entries: saved || {} });
+});
+
 // --- first-purchase bonus download (Forex Pulse Profit Calculator) -------
 // Token-gated like the indicator downloads: the token is the paid signal
 // order's access_token, and the first-purchase rule is re-checked here

@@ -1523,6 +1523,170 @@ function indicatorDownloadPage({ order, stealth, robot }) {
 // its contents. The robot file is NOT in the package — it is compiled
 // for the member's own MT4 account numbers and emailed (that standing
 // line is the last of the package contents below).
+// Member Forex 5 PM Rule board (owner order 2026-12-29): a
+// members-only page under the subscriber's personal token, next to
+// the Bridge page. The wording is the owner's approved board text
+// from the Forex 5 PM Rule app, unchanged. The board itself is
+// rendered by the script at the bottom: it loads and saves the
+// member's own entries through the board data routes in server.js,
+// which re-check the subscription on every hit — a lapsed member
+// gets the same not-found page as the Bridge page. The entries are
+// the member's OWN reads; the page never shows anyone else's.
+const BOARD_PAIRS = ['AUDJPY', 'AUDUSD', 'CADJPY', 'CHFJPY', 'EURAUD', 'EURGBP', 'EURJPY', 'EURUSD', 'GBPAUD', 'GBPJPY', 'GBPUSD', 'NZDJPY', 'NZDUSD', 'USDCAD', 'USDCHF', 'USDJPY'];
+function memberBoardPage({ subscriber }) {
+  if (!subscriber) {
+    return layout('Forex 5 PM Rule', `<section class="card narrow"><h2>Board not found</h2><p>This link does not match an active 4xPulse Monthly Subscription. If you are a subscriber, check your welcome email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
+  }
+  const token = esc(subscriber.access_token);
+  return layout('Forex 5 PM Rule', `<section class="card">
+  <h2>Forex 5 PM Rule</h2>
+  <p>Your member board — included with your 4xPulse Monthly Subscription while it is active.</p>
+  <p>Before the session — read the '16 Family Members' chart to see the exact key levels, setups, and context about which direction the market is moving for the day. 16 Family Members: AUDJPY, AUDUSD, CADJPY, CHFJPY, EURAUD, EURGBP, EURJPY, EURUSD, GBPAUD, GBPJPY, GBPUSD, NZDJPY, NZDUSD, USDCAD, USDCHF, USDJPY.</p>
+  <p><b>THE 5 PM RULE — No signal is called until all 16 family members are read.</b> Every session day, Sunday–Thursday, at 5:00 PM Eastern, before the 6:00 PM posting, read each pair: its key levels, its setup, and its direction.</p>
+  <p><label>Session date <input type="date" id="board-date"></label> <span class="fine" id="board-status" role="status"></span></p>
+  <p><b id="board-count">0 of 16 read</b></p>
+  <div style="background:#1c2a44;border-radius:6px;height:14px;overflow:hidden"><div id="board-bar" style="background:#c9a227;height:14px;width:0%"></div></div>
+  <p id="board-clear" style="display:none;background:#14532d;color:#fff;padding:10px 14px;border-radius:6px"><b>BOARD CLEAR — All 16 read. The day's signals can be called.</b></p>
+  <div id="board-rows"></div>
+  <p><button type="button" class="btn" id="board-wipe">Clear the board</button></p>
+  <p>You are done when all 16 family members show Read, each with a direction, its key levels, and its setup noted.</p>
+  <p class="fine">This board holds your own reads — your key levels and your setups. It does not show anyone else's. Trading forex carries risk.</p>
+  <p><a href="/bridge/${token}">← Back to your member page</a></p>
+</section>
+<style>
+.board-row{border:1px solid #2a3a56;border-radius:8px;padding:10px 12px;margin:10px 0}
+.board-row .pair{font-weight:700;font-size:1.05rem;margin-bottom:6px}
+.board-row .dirs button{margin-right:6px}
+.board-row .dirs button.on{background:#c9a227;color:#111;border-color:#c9a227}
+.board-row input[type=text]{width:100%;margin:4px 0;box-sizing:border-box}
+.board-row .hint{color:#e0a800;font-size:.85rem;min-height:1em}
+.board-row .readbtn.on{background:#14532d;color:#fff}
+</style>
+<script>
+(function () {
+  var PAIRS = ${JSON.stringify(BOARD_PAIRS)};
+  var token = ${JSON.stringify(subscriber.access_token)};
+  var base = '/bridge/' + token + '/board/data';
+  var dateEl = document.getElementById('board-date');
+  var rowsEl = document.getElementById('board-rows');
+  var countEl = document.getElementById('board-count');
+  var barEl = document.getElementById('board-bar');
+  var clearEl = document.getElementById('board-clear');
+  var statusEl = document.getElementById('board-status');
+  var wipeEl = document.getElementById('board-wipe');
+  var entries = {};
+  var saveTimer = null;
+  var wipeArmed = false;
+
+  function todayET() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+  }
+  function blank() { return { dir: '', levels: '', setup: '', read: false }; }
+  function entry(pair) { return entries[pair] || blank(); }
+
+  function render() {
+    rowsEl.innerHTML = '';
+    var readCount = 0;
+    PAIRS.forEach(function (pair) {
+      var e = entry(pair);
+      if (e.read) readCount += 1;
+      var row = document.createElement('div');
+      row.className = 'board-row';
+      var html = '<div class="pair">' + pair + (e.read ? ' — ✓ Read' : '') + '</div>';
+      html += '<div class="dirs">';
+      ['BUY', 'SELL', 'NO TRADE'].forEach(function (d) {
+        html += '<button type="button" data-act="dir" data-pair="' + pair + '" data-dir="' + d + '"' + (e.dir === d ? ' class="on"' : '') + '>' + d + '</button>';
+      });
+      html += '</div>';
+      html += '<input type="text" data-field="levels" data-pair="' + pair + '" placeholder="Key levels" value="' + String(e.levels || '').replace(/"/g, '&quot;') + '">';
+      html += '<input type="text" data-field="setup" data-pair="' + pair + '" placeholder="Setup" value="' + String(e.setup || '').replace(/"/g, '&quot;') + '">';
+      html += '<div><button type="button" data-act="read" data-pair="' + pair + '" class="readbtn' + (e.read ? ' on' : '') + '">' + (e.read ? '✓ Read' : 'Mark Read') + '</button></div>';
+      html += '<div class="hint" id="hint-' + pair + '"></div>';
+      row.innerHTML = html;
+      rowsEl.appendChild(row);
+    });
+    countEl.textContent = readCount + ' of 16 read';
+    barEl.style.width = (readCount / 16 * 100) + '%';
+    clearEl.style.display = readCount === 16 ? 'block' : 'none';
+  }
+
+  function scheduleSave() {
+    statusEl.textContent = 'Saving…';
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 500);
+  }
+  function save() {
+    fetch(base, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: dateEl.value, entries: entries }),
+    }).then(function (r) {
+      statusEl.textContent = r.ok ? 'Saved to your membership.' : 'Save failed — check your connection.';
+    }).catch(function () { statusEl.textContent = 'Save failed — check your connection.'; });
+  }
+  function load() {
+    statusEl.textContent = 'Loading…';
+    fetch(base + '?date=' + encodeURIComponent(dateEl.value)).then(function (r) { return r.json(); }).then(function (data) {
+      entries = (data && data.entries) || {};
+      statusEl.textContent = '';
+      wipeArmed = false; wipeEl.textContent = 'Clear the board';
+      render();
+    }).catch(function () { statusEl.textContent = 'Load failed — check your connection.'; });
+  }
+
+  rowsEl.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button'); if (!btn) return;
+    var pair = btn.getAttribute('data-pair'); if (!pair) return;
+    var e = entry(pair); entries[pair] = e;
+    if (btn.getAttribute('data-act') === 'dir') {
+      e.dir = btn.getAttribute('data-dir'); e.read = false;
+    } else if (btn.getAttribute('data-act') === 'read') {
+      if (e.read) { e.read = false; }
+      else {
+        var missing = [];
+        if (!e.dir) missing.push('a direction');
+        if (!String(e.levels || '').trim()) missing.push('key levels');
+        if (!String(e.setup || '').trim()) missing.push('a setup');
+        var hint = document.getElementById('hint-' + pair);
+        if (missing.length) { if (hint) hint.textContent = 'Add ' + missing.join(', ') + ' first.'; return; }
+        if (hint) hint.textContent = '';
+        e.read = true;
+      }
+    }
+    render(); scheduleSave();
+  });
+  rowsEl.addEventListener('input', function (ev) {
+    var field = ev.target.getAttribute('data-field'); if (!field) return;
+    var pair = ev.target.getAttribute('data-pair');
+    var e = entry(pair); entries[pair] = e;
+    e[field] = ev.target.value;
+    if (e.read) {
+      // Typing un-reads the pair, but do NOT re-render here — that
+      // would rebuild the input being typed in and lose its focus.
+      // Update the row's read button and the progress line in place.
+      e.read = false;
+      var btn = rowsEl.querySelector('button[data-act="read"][data-pair="' + pair + '"]');
+      if (btn) { btn.className = 'readbtn'; btn.textContent = 'Mark Read'; }
+      var readCount = 0;
+      PAIRS.forEach(function (p) { if (entry(p).read) readCount += 1; });
+      countEl.textContent = readCount + ' of 16 read';
+      barEl.style.width = (readCount / 16 * 100) + '%';
+      clearEl.style.display = readCount === 16 ? 'block' : 'none';
+    }
+    scheduleSave();
+  });
+  dateEl.addEventListener('change', load);
+  wipeEl.addEventListener('click', function () {
+    if (!wipeArmed) { wipeArmed = true; wipeEl.textContent = 'Tap again to clear ' + dateEl.value; return; }
+    entries = {}; wipeArmed = false; wipeEl.textContent = 'Clear the board';
+    render(); scheduleSave();
+  });
+
+  dateEl.value = todayET();
+  load();
+})();
+</script>`);
+}
+
 function memberBridgeDownloadPage({ subscriber, stealth, robot }) {
   if (!subscriber) {
     return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match an active 4xPulse Monthly Subscription. If you are a subscriber, check your welcome email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
@@ -1537,6 +1701,9 @@ function memberBridgeDownloadPage({ subscriber, stealth, robot }) {
   <ul>${items}</ul>
   ${robotBuildSection(robot)}
   ${stealthMintSection(stealth)}
+  <h3>Your Forex 5 PM Rule board</h3>
+  <p>Read all 16 family members before the 6 PM posting, every session day — direction, key levels, and setup for each pair, checked off on your own board. Your board saves to your membership and opens on any device with your link.</p>
+  <p><a class="btn btn-gold" href="/bridge/${esc(subscriber.access_token)}/board">Open your 5 PM Rule board</a></p>
   ${stealth ? '<p class="fine">Stealth Mode is free while your membership runs. A new token is created for each membership month.</p>' : ''}
   <p class="fine">Full steps are in the Customer install guide (PDF) inside the package.</p>
   <p class="fine">Copyright (C) 2026 DEUS. All rights reserved. Licensed for your own use only.</p>
@@ -1604,4 +1771,4 @@ function ownerStealthMintPage({ account, kind, expiry, token, error }) {
 </section>`);
 }
 
-module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc, maskAccount, robotBuildSection };
+module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, memberBoardPage, BOARD_PAIRS, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc, maskAccount, robotBuildSection };
