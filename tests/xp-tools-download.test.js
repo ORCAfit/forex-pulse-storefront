@@ -18,10 +18,10 @@ const BUTTON = '4XP Tools — free, click to download';
 const FINE = 'Planning tools only — not financial advice. Trading carries risk.';
 const ROUTE = '/downloads/4xp-tools.html';
 // The 4XP Tools page Demetrius inspected on 2026-12-29, with the
-// WORKS OFFLINE badge on the first screen and the Forex mode in the
-// calculator (owner order 2026-12-29).
-const TOOLS_SHA256 = '5538be216604fb2d55a4e2dbb539f1f219d0251b55b23abafcc418261f0e932a';
-const TOOLS_BYTES = 46904;
+// WORKS OFFLINE badge on the first screen and the calculator Forex
+// only — the Futures mode removed at the owner's order the same day.
+const TOOLS_SHA256 = '7e6333c1e7b530560697950d7f1abf4c5cbe27692346ac0c63004f82ecfd91d0';
+const TOOLS_BYTES = 40162;
 
 function homepageHtml() {
   return views.publicPage({
@@ -59,6 +59,7 @@ test('baked-in 4XP Tools file is the inspected file, byte for byte', () => {
   assert.ok(text.includes('offline-badge'), 'WORKS OFFLINE badge present in the served file');
   assert.ok(text.includes('4XP Tools'), 'tools title present');
   assert.ok(text.includes('AUDJPY') && text.includes('USD/JPY rate'), 'Forex mode present in the served file');
+  assert.ok(!text.includes('Futures') && !text.includes('Contract type'), 'no Futures mode left in the served file');
   assert.equal(xpTools.DOWNLOAD_FILENAME, '4XP Tools.html');
 });
 
