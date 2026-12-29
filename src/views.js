@@ -713,6 +713,17 @@ function bridgeSection(avail) {
       <p>Auto Entry included — members only. The signal arrives in your Bridge automatically and waits for your Release or Discard.</p>
       <p><a class="btn btn-gold" href="#subscribe">Free with membership</a></p>
     </article>
+    <article class="ind-card ind-bundle">
+      <h3>Add Stealth Mode — $99</h3>
+      <p class="ind-price">$99 <span class="ind-per">one-time · Bridge add-on</span></p>
+      <p>For Bridge owners. With Stealth Mode on, your stop loss and your take-profit levels are never sent to your broker — the robot holds them and closes the trade itself. After payment, enter your MT4 account number on your download page and your Stealth token is created there on the spot. Members: Stealth Mode is already included free with your membership — mint your token on your Bridge page.</p>
+      <form class="indicator-order-form" data-product="stealth">
+        <input type="text" name="name" placeholder="Your name" required>
+        <input type="email" name="email" placeholder="Your email" required>
+        <button type="submit" class="btn btn-gold">Add Stealth Mode — $99</button>
+        <p class="form-hint">One-time purchase. You will be taken to secure Stripe Checkout.</p>
+      </form>
+    </article>
   </div>
   <p class="fine">An execution tool, not a signal service and not financial advice. It places the orders you send — the decisions stay yours. Requires an MT4 account and a Windows computer or VPS to run the robot. Full install guide included; most traders are set up inside the hour.</p>
 </section>`;
