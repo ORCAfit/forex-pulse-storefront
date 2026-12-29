@@ -19,9 +19,11 @@ const FINE = 'Planning tools only — not financial advice. Trading carries risk
 const ROUTE = '/downloads/4xp-tools.html';
 // The 4XP Tools page Demetrius inspected on 2026-12-29, with the
 // WORKS OFFLINE badge on the first screen and the calculator Forex
-// only — the Futures mode removed at the owner's order the same day.
-const TOOLS_SHA256 = '7e6333c1e7b530560697950d7f1abf4c5cbe27692346ac0c63004f82ecfd91d0';
-const TOOLS_BYTES = 40162;
+// only — the Futures mode removed at the owner's order the same day;
+// the Drawdown Tracker carries a per-pair "Pair being analyzed"
+// selector (owner order 2026-12-29).
+const TOOLS_SHA256 = '9aa8276131f308d9f8dca8d8599c9e5e4a8048ac7477e64ee11e4e3b72f44762';
+const TOOLS_BYTES = 42631;
 
 function homepageHtml() {
   return views.publicPage({
@@ -60,6 +62,7 @@ test('baked-in 4XP Tools file is the inspected file, byte for byte', () => {
   assert.ok(text.includes('4XP Tools'), 'tools title present');
   assert.ok(text.includes('AUDJPY') && text.includes('USD/JPY rate'), 'Forex mode present in the served file');
   assert.ok(!text.includes('Futures') && !text.includes('Contract type'), 'no Futures mode left in the served file');
+  assert.ok(text.includes('Pair being analyzed') && text.includes('entriesByPair'), 'tracker pair selector present in the served file');
   assert.equal(xpTools.DOWNLOAD_FILENAME, '4XP Tools.html');
 });
 
