@@ -139,7 +139,9 @@ test('listen-through: spoken tutorial lessons carry no type-to-continue tail (ow
   assert.ok(!two.reply.includes('Type "lesson 3"'), 'lesson 2 listen reply has no typing tail');
   const nine = agent.answer('lesson 9', ip(), { listen: true });
   assert.deepEqual(nine.tutorial, { n: 9, total: 9 });
-  assert.ok(nine.reply.includes('That is the whole tutorial'), 'lesson 9 keeps its closing pointer');
+  assert.ok(nine.reply.includes('That is the tutorial — all 9 lessons'), 'lesson 9 keeps its closing pointer');
+  assert.ok(nine.reply.includes('4xPulse MT4 Bridge') && nine.reply.includes('Stealth Mode'), 'lesson 9 ends with the Bridge and Stealth Mode (owner order 2026-12-29)');
+  assert.ok(nine.reply.length <= 1000, 'lesson 9 spoken reply fits the voice limit');
   // Typed flow unchanged: no flag, tail present, no tutorial marker.
   const typed = agent.answer('lesson 2', ip());
   assert.ok(typed.reply.includes('Type "lesson 3"'), 'typed lesson keeps the tail');
