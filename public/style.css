@@ -713,3 +713,61 @@ input, select {
   .wrap { padding: 24px 20px 48px; }
   .brand { font-size: 2.6rem; }
 }
+
+/* ============ CORPORATE RESTYLE PREVIEW LAYER (paint only — no content, link or layout-structure changes) ============ */
+body {
+  background: linear-gradient(180deg, #081020 0%, #0b1220 260px, #0b1220 100%);
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1080px; padding: 20px 16px 48px; }
+
+/* Nameplate header */
+.dash-head { padding: 16px 2px 16px; border-bottom: 2px solid #d4af37; margin-bottom: 22px; }
+.logo-mark { background: #0b1220; border: 1px solid #a8862a; border-radius: 8px; }
+.dash-icon { background: #0b1220; border: 1px solid #2a3d63; border-radius: 8px; }
+.brand-name { font-size: 1.7rem; font-weight: 800; letter-spacing: 0.02em; }
+.brand-sub { color: #d4af37; letter-spacing: 0.42em; }
+
+/* Intro */
+.dash-label { text-transform: uppercase; letter-spacing: 0.18em; font-size: 0.78rem; color: #d4af37; font-weight: 700; }
+.dash-title { font-weight: 800; letter-spacing: -0.01em; }
+@media (min-width: 640px) { .dash-title { font-size: 2.4rem; } }
+
+/* Cards: deeper panels, hairline borders, squared corners */
+.card {
+  background: linear-gradient(180deg, #12203f 0%, #101a30 100%);
+  border: 1px solid #2a3d63;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  padding: 20px;
+}
+.challenge-card, .subscription-card, .course-card { border-top: 3px solid #d4af37; }
+.stat-card {
+  background: linear-gradient(180deg, #12203f 0%, #101a30 100%);
+  border: 1px solid #2a3d63;
+  border-radius: 10px;
+}
+.stat-icon { border-radius: 8px; background: #0d1730; border: 1px solid #2a3d63; }
+
+/* Section headings: corporate caps with rule */
+h2 { text-transform: uppercase; letter-spacing: 0.09em; font-size: 1.02rem; font-weight: 800; border-bottom: 1px solid #2a3d63; padding-bottom: 8px; }
+h3.subhead { letter-spacing: 0.04em; }
+.section-head h2 { border-bottom: none; padding-bottom: 0; }
+
+/* Buttons: one squared corporate system */
+.btn { border-radius: 6px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; font-size: 0.85rem; }
+.view-toggle { border-radius: 8px; }
+.view-btn { border-radius: 6px; }
+.tutorial-toggle-btn { border-radius: 6px; }
+
+/* Desk-style data */
+.pair-row { border-radius: 6px; background: #0d1730; border-color: #24365a; }
+.pair-name { letter-spacing: 0.06em; }
+.matrix th, .tbl th { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.75rem; color: #d4af37; background: #0d1730; }
+.tag { border-radius: 4px; }
+
+/* Forms */
+input, select, textarea { border-radius: 6px !important; background: #0d1730; border-color: #2a3d63; }
+
+/* Footer */
+footer { border-top: 1px solid #2a3d63; }
