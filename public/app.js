@@ -506,6 +506,7 @@
       'What is FLR?',
       'What is FBPI?',
       'What is the bundle?',
+      'What is the MT4 Bridge?',
       'Start the beginner tutorial',
       'Listen to the spoken tutorial',
       'Read the written steps',

@@ -112,3 +112,13 @@ test('server: /api/agent/chat passes both client flags to the agent', () => {
   assert.ok(src.includes('agent.answer(message, req.ip, { appInstalled, appLineHeard })'),
     'both flags handed to agent.answer');
 });
+
+test('client: the assistant chips include the Bridge question (owner order 2026-12-29)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const block = src.slice(src.indexOf('CHIP_QUESTIONS'), src.indexOf('var greeted'));
+  assert.ok(block.includes("'What is the MT4 Bridge?'"), 'Bridge chip present in the widget list');
+  assert.ok(block.includes("'What is FLR?'") && block.includes("'What is FBPI?'"), 'indicator chips still present');
+  assert.ok(agent.SUGGESTIONS.includes('What is the MT4 Bridge?'), 'server suggestions carry the Bridge question too');
+  const out = agent.answer('what is the mt4 bridge', ip());
+  assert.ok(out.reply.includes('4xPulse MT4 Bridge'), 'the assistant can explain the Bridge');
+});
