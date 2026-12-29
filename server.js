@@ -43,6 +43,7 @@ const { createRobotBuildService } = require('./src/robot-builds');
 const robotBuilds = createRobotBuildService({ db, mail, storageDir: path.join(DATA_DIR, 'robot-builds') });
 const pwa = require('./src/pwa');
 const challengeWorkbook = require('./src/challenge-workbook');
+const xpTools = require('./src/xp-tools');
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1467,6 +1468,20 @@ app.get('/downloads/4xpulse-20-pip-challenge.xlsx', (req, res) => {
   const buf = challengeWorkbook.workbookBuffer();
   res.setHeader('Content-Type', challengeWorkbook.XLSX_CONTENT_TYPE);
   res.setHeader('Content-Disposition', `attachment; filename="${challengeWorkbook.DOWNLOAD_FILENAME}"`);
+  res.setHeader('Content-Length', buf.length);
+  res.end(buf);
+});
+
+// --- free download: 4XP Tools (owner order 2026-12-29) ----------------------
+// Second free offer: anyone can download the 4XP Tools page — no token,
+// no email gate, no login, same as the Challenge above. The file itself
+// is baked into src/xp-tools.js as base64 (the codebase pattern for
+// shipped assets, since code snapshots are UTF-8 only) and served from
+// this one clean public route; the download filename is "4XP Tools.html".
+app.get('/downloads/4xp-tools.html', (req, res) => {
+  const buf = xpTools.toolsBuffer();
+  res.setHeader('Content-Type', xpTools.HTML_CONTENT_TYPE);
+  res.setHeader('Content-Disposition', `attachment; filename="${xpTools.DOWNLOAD_FILENAME}"`);
   res.setHeader('Content-Length', buf.length);
   res.end(buf);
 });
