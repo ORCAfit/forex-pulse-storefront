@@ -85,7 +85,7 @@ const PRODUCTS = {
       '4xPulse Trade Bridge dashboard — the browser desk (sessions, news, world clocks, 22 markets)',
       'The bridge server program + requirements file',
       'Customer install guide (PDF) — setup, the D1 Starter and the 20-Pip Target',
-      'Your account-locked robot file (.ex4) is compiled for your own MT4 account numbers and emailed to you after checkout — reply to your receipt with your account number',
+      'Your account-locked robot file (.ex4) is built for your own MT4 account numbers and emailed to you — enter your account numbers on your download page after checkout',
     ],
   },
   stealth: {

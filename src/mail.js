@@ -168,7 +168,7 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
   const bridge = bridgeUrl ? `
       <h3 style="color:#b8860b">Included with your membership: the 4xPulse MT4 Bridge</h3>
       <p>The 4xPulse MT4 Bridge is free with your subscription while it is active. Download the package here: <a href="${bridgeUrl}">${bridgeUrl}</a></p>
-      <p>Your account-locked robot file (.ex4) is compiled for your own MT4 account numbers and emailed to you — reply to this email with your account number.</p>` : '';
+      <p>Your robot is built for your own MT4 accounts. On your Bridge page, enter your MT4 account numbers — up to three. Your robot is built for those accounts and emailed to you. It runs while your membership runs.</p>` : '';
   // Stealth Mode block (owner order 2026-12-28): rides under the
   // Bridge block — the member token is minted on the same Bridge
   // download page the block above links to.
@@ -204,7 +204,7 @@ async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calcul
 // zip package(s). Same SMTP / not-configured behaviour as signals.
 // `packages` is [{ productId, filename, items }] from
 // indicators.packageContents() — one entry per zip the order delivers.
-function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages, bridgeStealth }) {
+function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages, bridgeStealth, bridgeRobot }) {
   const blocks = packages.map((pkg) => {
     const items = pkg.items.map((it) => `<li>${it}</li>`).join('');
     return `<p><b>${pkg.filename}</b></p><ul>${items}</ul>`;
@@ -218,6 +218,14 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
       <p>With Stealth Mode on, your stop loss and your take-profit levels are never sent to your broker. Your robot keeps the levels on your own machine and closes the trade itself when the price reaches them. Your broker sees the trade — it never sees where your stop or your targets sit.</p>
       <p>One warning, plainly: while Stealth Mode is on, your stop lives in the robot, not at the broker. If your MT4 or your computer is off when the price reaches your stop, nothing closes the trade. Keep your MT4 running while a stealth trade is open.</p>
       <p>After your $99 payment, go to your Bridge download page and enter your MT4 account number — your Stealth token is created there on the spot. Paste it into the robot's Stealth Token setting and turn Stealth Mode on.</p>` : '';
+  // Personal robot block (owner-approved copy, 2026-12-28): Bridge
+  // orders only. The buyer enters their MT4 account numbers on their
+  // download page; the robot is compiled for those accounts by the
+  // auto-compile worker and emailed — nobody replies with numbers
+  // any more.
+  const robot = bridgeRobot ? `
+      <h3 style="color:#b8860b">Your personal robot</h3>
+      <p>Your robot is built for your own MT4 accounts. Go to your download page and enter your MT4 account numbers — up to three. Your robot is built for those accounts and emailed to you.</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your indicator download</h2>
@@ -226,6 +234,7 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
       <p><b>${productName}</b></p>
       ${blocks}
       <p>Download it any time here: <a href="${downloadUrl}">${downloadUrl}</a></p>
+      ${robot}
       ${stealth}
       <p><b>Install it in MetaTrader 4:</b></p>
       <ol>
@@ -238,11 +247,82 @@ function indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, 
     </div>`;
 }
 
-async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLabel, downloadUrl, packages, bridgeStealth }) {
+async function sendIndicatorEmail({ buyerName, buyerEmail, productName, amountLabel, downloadUrl, packages, bridgeStealth, bridgeRobot }) {
   return sendMailWithFallback({
     to: buyerEmail,
     subject: `Forex Pulse — your ${productName} download`,
-    html: indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages, bridgeStealth }),
+    html: indicatorEmailHtml({ buyerName, productName, amountLabel, downloadUrl, packages, bridgeStealth, bridgeRobot }),
+  });
+}
+
+// Personal robot delivery email (auto-compile delivery, 2026-12-28):
+// the compiled Executor .ex4 rides as an attachment — it is never
+// hosted and never linked. Sent by src/robot-builds.js the moment the
+// compile worker posts a finished build; the file the attachment is
+// read from is deleted by the caller right after this send returns.
+// Same SMTP behaviour as every other send here.
+function robotEmailHtml({ buyerName, kind }) {
+  const memberLine = kind === 'member'
+    ? '<p>Your robot runs while your membership runs. When you renew, enter your account numbers on your Bridge page again and a fresh robot is built and emailed to you.</p>' : '';
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse — your 4xPulse MT4 Bridge robot</h2>
+      <p>Hi ${esc(buyerName || 'there')},</p>
+      <p>Your personal Bridge robot is built for your own MT4 account numbers and attached to this email: <b>4xPulse_Signal_Executor.ex4</b>. It runs only on the accounts you entered — keep the file private.</p>
+      <p><b>Install it in MetaTrader 4:</b></p>
+      <ol>
+        <li>Save the attached file, <b>4xPulse_Signal_Executor.ex4</b>.</li>
+        <li>In MT4, open <b>File → Open Data Folder</b>, then open the <b>MQL4</b> folder and the <b>Experts</b> folder inside it — put the file in <b>MQL4\\Experts</b>.</li>
+        <li>Restart MT4 (or right-click <b>Expert Advisors</b> in the Navigator and choose Refresh), then drag the robot onto ONE chart and allow live trading.</li>
+      </ol>
+      ${memberLine}
+      <p style="color:#666;font-size:13px">Copyright (C) 2026 DEUS. All rights reserved. Licensed for your own use only — you may run the robot on your own MT4 accounts, but may NOT copy, share, repost, resell or redistribute it, in whole or in part, without DEUS's written permission.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendRobotEmail({ buyerName, buyerEmail, kind, filePath }) {
+  return sendMailWithFallback({
+    to: buyerEmail,
+    subject: 'Forex Pulse — your 4xPulse MT4 Bridge robot',
+    html: robotEmailHtml({ buyerName, kind }),
+    attachments: [{ filename: '4xPulse_Signal_Executor.ex4', path: filePath }],
+  });
+}
+
+// Private Owner email for a failed robot build (auto-compile
+// delivery, 2026-12-28): the compile worker reported a failure, or
+// the delivery email itself could not be sent. The customer is NEVER
+// emailed about a failed build — this notice is the whole point of
+// the failure path. Account numbers are masked to the last four
+// digits, like the Owner page.
+function maskAccountNumber(account) {
+  const s = String(account == null ? '' : account);
+  return s.length > 4 ? `••••${s.slice(-4)}` : '••••';
+}
+
+function robotBuildFailedOwnerEmailHtml({ job, reason }) {
+  const accounts = (job.accounts || []).map(maskAccountNumber).join(', ');
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse Owner — robot build FAILED</h2>
+      <p>Robot build job <b>#${esc(job.id)}</b> (${esc(job.kind === 'member' ? 'Member' : 'Purchase')}) for <b>${esc(job.email)}</b> failed.</p>
+      <p><b>Reason:</b> ${esc(reason || 'Build failed.')}</p>
+      <p>Accounts on the job: ${esc(accounts || '—')} (masked — the full numbers are on the job record).</p>
+      <p>The customer has NOT been emailed anything. The job shows as FAILED in the Robot builds section of the Owner page. Fix the cause, then have the customer re-enter their account numbers on their download page — that queues a fresh build.</p>
+      <p style="color:#666;font-size:13px">Private Owner email only.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+// One recipient per call, like the other Owner emails.
+async function sendRobotBuildFailedOwnerEmail({ to, job, reason }) {
+  if (!smtpRoutes().length) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
+  return sendMailWithFallback({
+    to,
+    subject: `Forex Pulse Owner — robot build #${job.id} FAILED`,
+    html: robotBuildFailedOwnerEmailHtml({ job, reason }),
   });
 }
 
@@ -500,6 +580,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
 }
 
 module.exports = { sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+  sendRobotEmail, robotEmailHtml, sendRobotBuildFailedOwnerEmail, robotBuildFailedOwnerEmailHtml, maskAccountNumber,
   sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml,
   // Email counts as configured when EITHER route is set: with only the
   // fallback configured, sends still go out (via the fallback). The

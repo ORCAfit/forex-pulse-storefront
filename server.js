@@ -39,6 +39,8 @@ const { createSelfWatchService } = require('./src/self-watch');
 const selfWatch = createSelfWatchService({ db, mail, prices, dataDir: DATA_DIR });
 const { createWeeklyDigestService } = require('./src/weekly-digest');
 const weeklyDigest = createWeeklyDigestService({ db, mail });
+const { createRobotBuildService } = require('./src/robot-builds');
+const robotBuilds = createRobotBuildService({ db, mail, storageDir: path.join(DATA_DIR, 'robot-builds') });
 const pwa = require('./src/pwa');
 const challengeWorkbook = require('./src/challenge-workbook');
 
@@ -201,6 +203,64 @@ app.post('/api/five-nine-entry/records', (req, res) => {
   });
 });
 
+// --- Compile worker API (auto-compile robot delivery) --------------------
+// The worker program on the owner's VPS polls this API for queued
+// robot builds, compiles each personal Executor in MetaEditor, and
+// posts the .ex4 back. Auth mirrors the Bridge server's scheme:
+// HMAC-SHA256 hex over the raw request body in an
+// X-4xPulse-Signature header, keyed by COMPILE_WORKER_SECRET (server
+// env only; the same value lives in the worker's config on the VPS —
+// it never appears in any page, email or repo file). Disabled (503)
+// until the secret is at least 24 characters; an unsigned or
+// bad-signature request gets a 403 and no data. Full account numbers
+// are exposed ONLY here — every page masks them. Registered before
+// the global JSON parser so the completion post (a base64 .ex4) keeps
+// its own larger body limit and its raw bytes for the signature.
+const compileJson = express.json({
+  limit: '6mb',
+  verify: (req, res, buf) => { req.rawBody = buf; },
+});
+function compileWorkerConfigured() {
+  return String(process.env.COMPILE_WORKER_SECRET || '').length >= 24;
+}
+function compileSignatureOk(req) {
+  const given = String(req.headers['x-4xpulse-signature'] || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(given)) return false;
+  const expected = crypto.createHmac('sha256', String(process.env.COMPILE_WORKER_SECRET))
+    .update(req.rawBody || Buffer.alloc(0)).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(given));
+}
+function requireCompileWorker(req, res, next) {
+  if (!compileWorkerConfigured()) return res.status(503).json({ ok: false, error: 'Unavailable.' });
+  if (!compileSignatureOk(req)) return res.status(403).json({ ok: false, error: 'Invalid signature' });
+  return next();
+}
+
+app.get('/api/compile/jobs', requireCompileWorker, (req, res) => {
+  const jobs = db.listQueuedRobotBuilds().map((j) => ({
+    id: j.id, email: j.email, kind: j.kind, accounts: j.accounts, expiry: j.expiry || null,
+  }));
+  res.json({ ok: true, jobs });
+});
+
+app.post('/api/compile/jobs/:id/complete', compileJson, requireCompileWorker, async (req, res) => {
+  const b64 = req.body && req.body.ex4_base64;
+  if (!b64 || typeof b64 !== 'string') {
+    return res.status(400).json({ ok: false, error: 'Missing compiled file.' });
+  }
+  const buf = Buffer.from(b64, 'base64');
+  if (!buf.length) return res.status(400).json({ ok: false, error: 'Missing compiled file.' });
+  const r = await robotBuilds.completeJob(Number(req.params.id), buf);
+  if (!r.ok) return res.status(r.status || 500).json({ ok: false, error: r.error });
+  return res.json({ ok: true, emailed: r.emailed });
+});
+
+app.post('/api/compile/jobs/:id/fail', compileJson, requireCompileWorker, async (req, res) => {
+  const r = await robotBuilds.failJob(Number(req.params.id), req.body && req.body.reason);
+  if (!r.ok) return res.status(r.status || 500).json({ ok: false, error: r.error });
+  return res.json({ ok: true });
+});
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static('public'));
@@ -316,6 +376,10 @@ async function sendIndicatorEmailForOrder(order) {
     // The Stealth Mode offer block rides only on the Bridge package
     // email (owner-approved copy, 2026-12-28).
     bridgeStealth: order.product === 'bridge',
+    // The personal-robot block rides on the same Bridge email: the
+    // buyer enters their account numbers on their download page and
+    // the built robot is emailed to them (owner-approved copy).
+    bridgeRobot: order.product === 'bridge',
   });
   if (result.sent) db.setIndicatorOrderEmailStatus(order.id, 'sent');
   else if (result.reason === 'not_configured') db.setIndicatorOrderEmailStatus(order.id, 'not_configured');
@@ -1117,6 +1181,48 @@ function stealthMintError(email, kind, account) {
   return null;
 }
 
+// --- Personal robot builds (auto-compile delivery, 2026-12-28) -----------
+// Bridge buyers and members enter their MT4 account numbers (up to
+// three) on their download page / Bridge page; the site queues ONE
+// robot-build job per customer (src/db.js), the VPS compile worker
+// builds the robot for those accounts, and the site emails it. The
+// form lives beside the Stealth section on both pages.
+
+// Parse the three account fields of the robot form. Returns
+// { accounts: [n, ...] } or { error }.
+function parseRobotAccounts(body) {
+  const accounts = [];
+  for (const field of ['account1', 'account2', 'account3']) {
+    const s = String((body && body[field]) == null ? '' : body[field]).trim();
+    if (!s) continue;
+    const n = parseStealthAccount(s);
+    if (n === null) return { error: 'Account numbers are digits only — check the numbers and try again.' };
+    if (!accounts.includes(n)) accounts.push(n);
+  }
+  if (!accounts.length) return { error: 'Enter at least one MT4 account number.' };
+  return { accounts };
+}
+
+// Robot section data for a purchaser download page — Bridge orders
+// only (the robot is a Bridge deliverable).
+function robotForIndicatorOrder(order) {
+  if (!order || order.product !== 'bridge') return null;
+  return {
+    formAction: `/download/${order.access_token}/robot`,
+    job: db.getLatestRobotBuild(order.buyer_email, 'purchase'),
+  };
+}
+
+// Robot section data for the member Bridge page. The job carries the
+// member's current paid period end — the worker derives the licence
+// expiry from it, the same period end the member Stealth token uses.
+function robotForMember(sub) {
+  return {
+    formAction: `/bridge/${sub.access_token}/robot`,
+    job: db.getLatestRobotBuild(sub.email, 'member'),
+  };
+}
+
 // --- indicator downloads (token-gated, zip packages only) -----------------
 // Durable download page for a paid indicator order (also emailed to the
 // buyer). Lists one download link per zip package the order includes.
@@ -1125,7 +1231,29 @@ app.get('/download/:token', (req, res) => {
   if (!order || order.status !== 'paid') {
     return res.status(404).send(views.indicatorDownloadPage({ order: null }));
   }
-  res.send(views.indicatorDownloadPage({ order, stealth: stealthForIndicatorOrder(order) }));
+  res.send(views.indicatorDownloadPage({
+    order, stealth: stealthForIndicatorOrder(order), robot: robotForIndicatorOrder(order),
+  }));
+});
+
+// Queue (or update) the buyer's personal robot build from the
+// account numbers on their download page. Bridge orders only.
+app.post('/download/:token/robot', (req, res) => {
+  const order = db.getIndicatorOrderByToken(req.params.token);
+  if (!order || order.status !== 'paid' || order.product !== 'bridge') {
+    return res.status(404).send(views.indicatorDownloadPage({ order: null }));
+  }
+  const parsed = parseRobotAccounts(req.body);
+  if (parsed.error) {
+    return res.status(400).send(views.indicatorDownloadPage({
+      order, stealth: stealthForIndicatorOrder(order),
+      robot: { ...robotForIndicatorOrder(order), error: parsed.error },
+    }));
+  }
+  db.queueRobotBuild({
+    email: order.buyer_email, buyerName: order.buyer_name, kind: 'purchase', accounts: parsed.accounts,
+  });
+  res.redirect(`/download/${order.access_token}`);
 });
 
 // Mint a purchase Stealth token from the buyer's own download page
@@ -1233,7 +1361,30 @@ app.get('/bridge/:token', (req, res) => {
   if (!sub) {
     return res.status(404).send(views.memberBridgeDownloadPage({ subscriber: null }));
   }
-  res.send(views.memberBridgeDownloadPage({ subscriber: sub, stealth: stealthForMember(sub) }));
+  res.send(views.memberBridgeDownloadPage({
+    subscriber: sub, stealth: stealthForMember(sub), robot: robotForMember(sub),
+  }));
+});
+
+// Queue (or update) the member's personal robot build from the
+// account numbers on their Bridge page. Same access rule as the page
+// itself; the job carries the current paid period end as its expiry.
+app.post('/bridge/:token/robot', (req, res) => {
+  const sub = activeSubscriberForToken(req.params.token);
+  if (!sub) {
+    return res.status(404).send(views.memberBridgeDownloadPage({ subscriber: null }));
+  }
+  const parsed = parseRobotAccounts(req.body);
+  if (parsed.error) {
+    return res.status(400).send(views.memberBridgeDownloadPage({
+      subscriber: sub, stealth: stealthForMember(sub),
+      robot: { ...robotForMember(sub), error: parsed.error },
+    }));
+  }
+  db.queueRobotBuild({
+    email: sub.email, kind: 'member', accounts: parsed.accounts, expiry: sub.current_period_end || null,
+  });
+  res.redirect(`/bridge/${sub.access_token}`);
 });
 
 // Mint a member Stealth token from the member's own Bridge page.
@@ -1381,6 +1532,9 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     // Stealth master token: computed at render, Owner page only —
     // never stored, never logged, never on any other page.
     stealthMasterToken: stealthToken.mintMasterToken(),
+    // Robot build jobs (auto-compile delivery): account numbers are
+    // masked by the view — the full numbers never render on a page.
+    robotBuilds: db.listRobotBuilds(50),
     notice: req.query.notice || null,
     error: req.query.error || null,
   }));

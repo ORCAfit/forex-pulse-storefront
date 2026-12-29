@@ -134,7 +134,7 @@ const TOPICS = [
   {
     id: 'bridge-price',
     keys: ['how much is the bridge', 'bridge price', 'price of the bridge', 'how much does the bridge cost', 'cost of the bridge', '$499', '499 dollars', 'buy the bridge', 'get the bridge', 'bridge included', 'bridge with membership', 'bridge with the subscription'],
-    reply: 'The Bridge is $499 one-time at the founding price (list $699) — no subscription, no cloud, no middleman, you own it, and your robot never expires. Or it is free with the $199/month membership, licensed while your membership runs. After you buy, the package download is emailed to you and shown on the confirmation page. Your robot file is compiled for your own MT4 account numbers and emailed to you — reply to your receipt with your account number — and it starts on no one else\'s account. You need an MT4 account and a Windows computer or VPS to run the robot, and a full install guide is included.',
+    reply: 'The Bridge is $499 one-time at the founding price (list $699) — no subscription, no cloud, no middleman, you own it, and your robot never expires. Or it is free with the $199/month membership, licensed while your membership runs. After you buy, the package download is emailed to you and shown on the confirmation page. Your robot file is built for your own MT4 account numbers and emailed to you — after payment, enter your account numbers on your download page — and it starts on no one else\'s account. You need an MT4 account and a Windows computer or VPS to run the robot, and a full install guide is included.',
   },
   {
     id: 'indicators-general',

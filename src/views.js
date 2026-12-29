@@ -702,7 +702,7 @@ function bridgeSection(avail) {
         <input type="text" name="name" placeholder="Your name" required>
         <input type="email" name="email" placeholder="Your email" required>
         <button type="submit" class="btn btn-gold">Get the Bridge — $499</button>
-        <p class="form-hint">One-time purchase, founding price (list $699). You will be taken to secure Stripe Checkout. After payment, your package download is emailed to you and shown on the confirmation page. Your robot file is compiled for your own MT4 account numbers and emailed to you — reply to your receipt with your account number.</p>
+        <p class="form-hint">One-time purchase, founding price (list $699). You will be taken to secure Stripe Checkout. After payment, your package download is emailed to you and shown on the confirmation page. Your robot file is built for your own MT4 account numbers and emailed to you — after payment, enter your account numbers on your download page.</p>
       </form>` : `<p><button class="btn btn-gold" disabled>Coming soon — $499</button></p>
       <p class="fine">The download file for this product has not been published yet — check back soon.</p>`}
     </article>
@@ -1054,7 +1054,7 @@ function subscribersSection(subscribers) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, robotBuilds, notice, error }) {
   const hitEmailsByKey = {};
   for (const e of levelHitEmails || []) {
     const k = `${e.signal_id}:${e.level}`;
@@ -1188,6 +1188,22 @@ ${fiveNineDraftsSection(fiveNineDrafts)}
     <input type="text" name="month" placeholder="Member only: last valid month, e.g. 202701" inputmode="numeric">
     <button class="btn btn-small" type="submit">Mint token</button>
   </form>
+</section>
+
+<section class="card">
+  <h2>Robot builds</h2>
+  <p class="fine">Personal Executor robot builds queued from the Bridge download page and the member Bridge page (auto-compile delivery). The worker on the VPS picks queued jobs up over the signed compile API, builds each robot for the customer's own MT4 accounts, and the site emails it — the .ex4 is never hosted here. Account numbers are masked to the last four digits on this page; the full numbers go only to the worker API. A FAILED build emails you and emails the customer nothing.</p>
+  ${(robotBuilds || []).length ? `<table class="tbl"><thead><tr><th>Job</th><th>Customer</th><th>Kind</th><th>Accounts</th><th>Status</th><th>Queued</th><th>Finished</th></tr></thead><tbody>
+  ${(robotBuilds || []).map((j) => `<tr>
+    <td>#${j.id}</td>
+    <td>${esc(j.email)}</td>
+    <td>${j.kind === 'member' ? 'Member' : 'Purchase'}</td>
+    <td>${(j.accounts || []).map(maskAccount).join(', ') || '—'}</td>
+    <td>${j.status === 'done' ? '<span class="tag tag-won">DONE</span>' : j.status === 'failed' ? `<span class="tag tag-lost">FAILED</span>${j.fail_reason ? `<br><span class="fine">${esc(j.fail_reason)}</span>` : ''}` : 'Queued'}</td>
+    <td>${fmtTime(j.created_at)}</td>
+    <td>${j.completed_at ? fmtTime(j.completed_at) : '—'}</td>
+  </tr>`).join('')}
+  </tbody></table>` : '<p class="empty">No robot builds yet.</p>'}
 </section>
 
 <section class="card">
@@ -1399,7 +1415,55 @@ function stealthMintSection(stealth) {
   ${err}`;
 }
 
-function indicatorDownloadPage({ order, stealth }) {
+// "Your personal robot" section for the Bridge download page and
+// the member Bridge page (auto-compile delivery, owner order
+// 2026-12-28). The server route builds `robot`:
+//   formAction — where the account-number form posts
+//   job — the latest build job for this buyer/member, or null:
+//     { status: 'queued' | 'done' | 'failed', accounts, fail_reason,
+//       created_at, completed_at }
+//   error — a submission error to show, or null
+// The customer enters up to three MT4 account numbers; the site
+// queues one build job, the compile worker builds the robot for
+// those accounts, and the robot is emailed — the .ex4 is never
+// downloaded from a page. Account numbers a customer typed into
+// their OWN page may be shown back to them in the form; the Owner
+// page is the one that masks them.
+function robotBuildSection(robot) {
+  if (!robot) return '';
+  const job = robot.job || null;
+  const accounts = job && job.status === 'queued' ? job.accounts || [] : [];
+  const val = (i) => (accounts[i] != null ? ` value="${esc(String(accounts[i]))}"` : '');
+  let status = '';
+  if (job && job.status === 'queued') {
+    status = '<p class="fine">Your robot build is in the queue — it is built for the account numbers below and emailed to you. Changed your numbers? Enter them again and save: the queued build is updated.</p>';
+  } else if (job && job.status === 'done') {
+    status = '<p class="fine">Your robot was built and emailed to you. If you need it built for different account numbers, enter them below and a fresh build is queued.</p>';
+  } else if (job && job.status === 'failed') {
+    status = '<p class="fine">Your last robot build did not go through — we are on it. You can also enter your account numbers again below to queue a fresh build.</p>';
+  }
+  const err = robot.error ? `<p class="form-hint" style="color:#b00">${esc(robot.error)}</p>` : '';
+  return `
+  <h3>Your personal robot</h3>
+  <p>Enter the MT4 account numbers this robot may run on — up to three. Your robot is built for those accounts and emailed to you.</p>
+  ${status}
+  <form method="post" action="${esc(robot.formAction)}">
+    <input type="text" name="account1" placeholder="MT4 account number 1" inputmode="numeric"${val(0)} required>
+    <input type="text" name="account2" placeholder="MT4 account number 2 (optional)" inputmode="numeric"${val(1)}>
+    <input type="text" name="account3" placeholder="MT4 account number 3 (optional)" inputmode="numeric"${val(2)}>
+    <button type="submit" class="btn btn-gold">Build my robot</button>
+  </form>
+  ${err}`;
+}
+
+// Mask an MT4 account number for the Owner page: last four digits
+// only. Full numbers are visible to the compile worker API only.
+function maskAccount(account) {
+  const s = String(account == null ? '' : account);
+  return s.length > 4 ? `••••${s.slice(-4)}` : '••••';
+}
+
+function indicatorDownloadPage({ order, stealth, robot }) {
   if (!order) {
     return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match a paid indicator order. If you paid, check your confirmation email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -1413,6 +1477,7 @@ function indicatorDownloadPage({ order, stealth }) {
   <h2>Your indicator download</h2>
   <p><b>${esc(product ? product.name : order.product)}</b> — paid $${(order.amount_cents / 100).toFixed(2)} on ${fmtTime(order.paid_at || order.created_at)}</p>
   ${blocks}
+  ${robotBuildSection(robot)}
   ${stealthMintSection(stealth)}
   <h3>Install in MetaTrader 4</h3>
   <ol>
@@ -1431,7 +1496,7 @@ function indicatorDownloadPage({ order, stealth }) {
 // its contents. The robot file is NOT in the package — it is compiled
 // for the member's own MT4 account numbers and emailed (that standing
 // line is the last of the package contents below).
-function memberBridgeDownloadPage({ subscriber, stealth }) {
+function memberBridgeDownloadPage({ subscriber, stealth, robot }) {
   if (!subscriber) {
     return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match an active 4xPulse Monthly Subscription. If you are a subscriber, check your welcome email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -1443,6 +1508,7 @@ function memberBridgeDownloadPage({ subscriber, stealth }) {
   <p><b>${esc(product.name)}</b> — included with your 4xPulse Monthly Subscription while it is active.</p>
   <p><b><a href="/bridge/${esc(subscriber.access_token)}/download">${esc(pkg.filename)}</a></b></p>
   <ul>${items}</ul>
+  ${robotBuildSection(robot)}
   ${stealthMintSection(stealth)}
   ${stealth ? '<p class="fine">Stealth Mode is free while your membership runs. A new token is created for each membership month.</p>' : ''}
   <p class="fine">Full steps are in the Customer install guide (PDF) inside the package.</p>
@@ -1511,4 +1577,4 @@ function ownerStealthMintPage({ account, kind, expiry, token, error }) {
 </section>`);
 }
 
-module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc };
+module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc, maskAccount, robotBuildSection };

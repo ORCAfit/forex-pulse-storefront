@@ -20,7 +20,7 @@ module.exports = [
    },
    {
     "q": "Where is my robot file (.ex4)?",
-    "a": "Your robot is built for you personally. After checkout, reply to your receipt email with your MT4 account number. Your robot is compiled locked to your account number and emailed to you. It starts on your account only — that is what stops the file being passed around."
+    "a": "Your robot is built for you personally. After checkout, go to your download page and enter your MT4 account numbers — up to three. Your robot is built locked to those account numbers and emailed to you. It starts on your accounts only — that is what stops the file being passed around."
    },
    {
     "q": "I bought it as a member. Is my robot different?",
@@ -28,7 +28,7 @@ module.exports = [
    },
    {
     "q": "Can I use the Bridge on more than one account?",
-    "a": "An owner's robot can be locked to up to 3 account numbers — send all of them when you reply to your receipt. A member's robot is locked to the account numbers on the membership."
+    "a": "An owner's robot can be locked to up to 3 account numbers — enter all of them on your download page. A member's robot is locked to the account numbers they enter on their Bridge page."
    }
   ]
  },

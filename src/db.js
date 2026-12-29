@@ -83,6 +83,34 @@ db.exec(`
     UNIQUE (buyer_email, account, kind)
   );
   CREATE INDEX IF NOT EXISTS idx_stealth_mints_email ON stealth_mints(buyer_email, kind);
+  -- Robot build jobs (auto-compile delivery, owner order 2026-12-28):
+  -- a Bridge buyer or member enters their MT4 account numbers (up to
+  -- three) on their download page / Bridge page, and one row here is
+  -- one personal-robot build. A worker program on the owner's VPS
+  -- polls the queued rows over a signed API, patches the licence into
+  -- a copy of the Executor source, compiles it in MetaEditor, and
+  -- posts the compiled .ex4 back; the site emails it to the buyer and
+  -- deletes its copy — the .ex4 is never stored here beyond the send
+  -- and never served by any route. kind 'purchase' = Bridge buyer
+  -- (licence MODE 2, never expires), 'member' = subscriber (MODE 1,
+  -- expiry carries the member's current paid period end). Re-entering
+  -- account numbers while a job is still queued replaces that job's
+  -- accounts; once a job is done or failed, a new entry is a new job.
+  CREATE TABLE IF NOT EXISTS robot_build_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL,
+    buyer_name TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('purchase','member')),
+    accounts TEXT NOT NULL,
+    expiry TEXT,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','done','failed')),
+    fail_reason TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_robot_build_jobs_status ON robot_build_jobs(status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_robot_build_jobs_email ON robot_build_jobs(lower(email), kind, status);
   -- Course orders ("20 Pips a Day — The 4xPulse D1 Method Course",
   -- $97 one-time; owner-approved package 2026-12-23): separate from
   -- signal and indicator orders, same shape as indicator_orders. One
@@ -1136,6 +1164,80 @@ function listStealthMints(buyerEmail, kind) {
   ).all(String(buyerEmail).trim(), kind);
 }
 
+// --- Robot build jobs (auto-compile delivery, 2026-12-28) ------------------
+// One row = one personal Executor robot build for a Bridge buyer
+// (kind 'purchase') or a member (kind 'member'). accounts is a JSON
+// array of 1–3 MT4 account numbers; expiry is the member's current
+// paid period end (ISO) for member jobs, null for purchases.
+function robotBuildRow(row) {
+  if (!row) return null;
+  let accounts = [];
+  try { accounts = JSON.parse(row.accounts || '[]'); } catch (_) { accounts = []; }
+  return { ...row, accounts: Array.isArray(accounts) ? accounts : [] };
+}
+
+function getRobotBuild(id) {
+  return robotBuildRow(db.prepare('SELECT * FROM robot_build_jobs WHERE id = ?').get(id));
+}
+
+// Queue a build for an email + kind. If a job for the same email +
+// kind is still queued, its accounts (and member expiry) are replaced
+// in place — the customer corrected their numbers before the build
+// ran. A done or failed job is history: a fresh entry is a new job.
+function queueRobotBuild({ email, buyerName, kind, accounts, expiry }) {
+  const ts = nowIso();
+  const normEmail = String(email).trim().toLowerCase();
+  const existing = db.prepare(
+    "SELECT * FROM robot_build_jobs WHERE lower(email) = ? AND kind = ? AND status = 'queued' ORDER BY created_at ASC, id ASC LIMIT 1"
+  ).get(normEmail, kind);
+  if (existing) {
+    db.prepare('UPDATE robot_build_jobs SET accounts = ?, expiry = ?, buyer_name = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(accounts), expiry || null, buyerName || existing.buyer_name || null, ts, existing.id);
+    return getRobotBuild(existing.id);
+  }
+  const r = db.prepare(
+    'INSERT INTO robot_build_jobs (email, buyer_name, kind, accounts, expiry, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)'
+  ).run(normEmail, buyerName || null, kind, JSON.stringify(accounts), expiry || null, 'queued', ts, ts);
+  return getRobotBuild(r.lastInsertRowid);
+}
+
+// The most recent job for an email + kind (any status) — the pages
+// show its state under the account-number form.
+function getLatestRobotBuild(email, kind) {
+  if (!email) return null;
+  return robotBuildRow(db.prepare(
+    'SELECT * FROM robot_build_jobs WHERE lower(email) = lower(?) AND kind = ? ORDER BY created_at DESC, id DESC LIMIT 1'
+  ).get(String(email).trim(), kind));
+}
+
+// Queued jobs, oldest first — the compile worker's work list. Full
+// account numbers live here and in the signed worker API only; no
+// page ever renders them whole.
+function listQueuedRobotBuilds() {
+  return db.prepare(
+    "SELECT * FROM robot_build_jobs WHERE status = 'queued' ORDER BY created_at ASC, id ASC"
+  ).all().map(robotBuildRow);
+}
+
+function listRobotBuilds(limit = 50) {
+  return db.prepare('SELECT * FROM robot_build_jobs ORDER BY created_at DESC, id DESC LIMIT ?')
+    .all(limit).map(robotBuildRow);
+}
+
+function completeRobotBuild(id) {
+  const ts = nowIso();
+  db.prepare("UPDATE robot_build_jobs SET status = 'done', completed_at = ?, updated_at = ? WHERE id = ?")
+    .run(ts, ts, id);
+  return getRobotBuild(id);
+}
+
+function failRobotBuild(id, reason) {
+  const ts = nowIso();
+  db.prepare("UPDATE robot_build_jobs SET status = 'failed', fail_reason = ?, completed_at = ?, updated_at = ? WHERE id = ?")
+    .run(String(reason || 'Build failed.').slice(0, 300), ts, ts, id);
+  return getRobotBuild(id);
+}
+
 // --- Course orders ($97 course package; separate from signal and
 // indicator orders, same lifecycle: pending -> paid, delivery email
 // status tracked on the row) -------------------------------------------
@@ -1561,6 +1663,8 @@ module.exports = {
   getIndicatorOrderBySession, setIndicatorOrderSession, markIndicatorOrderPaid,
   setIndicatorOrderEmailStatus, listIndicatorOrders,
   hasPaidStealthOrder, addStealthMint, listStealthMints,
+  queueRobotBuild, getRobotBuild, getLatestRobotBuild,
+  listQueuedRobotBuilds, listRobotBuilds, completeRobotBuild, failRobotBuild,
   createCourseOrder, getCourseOrder, getCourseOrderByToken,
   getCourseOrderBySession, setCourseOrderSession, markCourseOrderPaid,
   setCourseOrderEmailStatus, listCourseOrders, deleteCourseOrder,

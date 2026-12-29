@@ -58,7 +58,10 @@ test('welcome email html: Bridge block with the link; no block without a link', 
   });
   assert.ok(html.includes('Included with your membership: the 4xPulse MT4 Bridge'), 'bridge heading present');
   assert.ok(html.includes('https://4xpulse.com/bridge/TOK'), 'bridge download link present');
-  assert.ok(html.includes('reply to this email with your account number'), 'robot-file reply line present');
+  // Auto-compile delivery (2026-12-28): the member enters their
+  // account numbers on the Bridge page — nobody replies with numbers.
+  assert.ok(html.includes('Your robot is built for your own MT4 accounts. On your Bridge page, enter your MT4 account numbers — up to three. Your robot is built for those accounts and emailed to you. It runs while your membership runs.'), 'robot account-number block present');
+  assert.ok(!html.includes('reply to this email with your account number'), 'old reply-with-numbers line gone');
   const noBridge = mailReal.subscriptionWelcomeEmailHtml({
     subscriberLink: 'https://4xpulse.com/s/TOK', calculatorUrl: null,
     manageUrl: 'https://4xpulse.com/subscription/manage/TOK',
