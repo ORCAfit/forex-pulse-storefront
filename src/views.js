@@ -982,8 +982,22 @@ function courseOrderRow(o) {
 // box under a closed history line he can open, never deleted (TP3
 // still needs it). Discard deletes a draft for good — no discarded
 // pile is shown anywhere.
-function fiveNineDraftsSection(drafts) {
+function fiveNineDraftsSection(drafts, autoPublishOn) {
   const all = drafts || [];
+  // Auto-publish switch (owner's order, 2026-12-30): a persistent
+  // on/off setting he controls here. ON — each new draft publishes
+  // itself the moment it arrives (the ingest route does it, through
+  // the same gates and announce as the Publish click). OFF — the
+  // original behaviour: drafts wait for Publish or Discard.
+  const autoBlock = autoPublishOn
+    ? `<div class="manual-send" style="margin-bottom:10px">
+      <p><b>Auto-publish is ON</b> — each new draft publishes itself the moment it arrives, with no Publish click. It stays on until you turn it off.</p>
+      <form method="post" action="/owner/five-nine-entry/auto-publish"><input type="hidden" name="auto_publish" value="off"><button class="btn btn-small">Turn auto-publish off</button></form>
+    </div>`
+    : `<div class="manual-send" style="margin-bottom:10px">
+      <p><b>Auto-publish is OFF</b> — drafts wait here for your Publish or Discard click. Nothing posts by itself.</p>
+      <form method="post" action="/owner/five-nine-entry/auto-publish"><input type="hidden" name="auto_publish" value="on"><button class="btn btn-small btn-gold">Turn auto-publish on</button></form>
+    </div>`;
   const row = (d) => {
     const block = fiveNine.publishBlockReason(d);
     const status = d.status === 'published' ? `Published${d.signal_id ? ` (signal #${d.signal_id})` : ''}`
@@ -1022,7 +1036,8 @@ function fiveNineDraftsSection(drafts) {
   </details>`;
   return `<section class="card">
   <h2>Five Nine Entry drafts (${waiting.length} waiting)</h2>
-  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers, and nothing posts by itself. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically. Discard deletes a draft for good; published records stay under Published history at the bottom of this box.</p>
+  ${autoBlock}
+  <p class="fine">Drafts sent by the Five Nine Entry indicator. Owner-only — a draft is never shown to customers until it is published. Read the record, then publish it or discard it. A D1 draft for any of the 16 pairs on the public page can be published; a non-D1 draft is kept here for you to read and says why it cannot be published. A published draft posts exactly like a signal you type in — locked at $20, NEW badge, and the pair-only notice. Its TP3 can still update from the indicator, but its published levels never change, and only you close it (Mark won / Mark lost / Close) — price never closes it automatically. Discard deletes a draft for good; published records stay under Published history at the bottom of this box.</p>
   ${body}
 </section>`;
 }
@@ -1105,7 +1120,7 @@ function subscribersSection(subscribers) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, robotBuilds, notice, error }) {
+function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, fiveNineAutoPublish, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, robotBuilds, notice, error }) {
   const hitEmailsByKey = {};
   for (const e of levelHitEmails || []) {
     const k = `${e.signal_id}:${e.level}`;
@@ -1175,7 +1190,7 @@ ${smtpConfigured ? '' : '<p class="error">Email is not configured (no SMTP setti
   ${appAnn.telegram || appAnn.discord ? appAnnLine('Telegram', appAnn.telegram) + appAnnLine('Discord', appAnn.discord) : '<p class="fine">No app announcement posted yet.</p>'}
 </section>
 
-${fiveNineDraftsSection(fiveNineDrafts)}
+${fiveNineDraftsSection(fiveNineDrafts, fiveNineAutoPublish)}
 
 <section class="card">
   <h2>Daily summary — ${esc((dailySummary || {}).dateLabel || '')}</h2>

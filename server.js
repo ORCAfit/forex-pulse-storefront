@@ -153,8 +153,10 @@ app.post('/webhooks/stripe', express.raw({ type: 'application/json' }), async (r
 // FIVE_NINE_ENTRY_INGEST_KEY is set to at least 24 characters; a wrong
 // key is a generic 401 and a bad record a generic 400. No level, key or
 // draft detail is ever logged or echoed — success says only the draft's
-// status. A record never posts a signal: it lands as a private Owner
-// draft (or updates TP3 on the draft / published signal it belongs to).
+// status. A record lands as a private Owner draft (or updates TP3 on
+// the draft / published signal it belongs to) — unless the owner's
+// auto-publish switch is ON, in which case a brand-new draft
+// publishes itself on arrival (see the auto-publish block below).
 const fiveNineJson = express.json({ limit: '8kb' });
 app.post('/api/five-nine-entry/records', (req, res) => {
   if (!fiveNine.ingestConfigured()) return res.status(503).json({ ok: false, error: 'Unavailable.' });
@@ -175,7 +177,7 @@ app.post('/api/five-nine-entry/records', (req, res) => {
           !fiveNine.tp2FloorValidForSignal(beforeSignal, record)) {
         return res.status(400).json({ ok: false, error: 'Invalid record.' });
       }
-      const { draft, created, ignored } = db.upsertFiveNineDraft(record);
+      let { draft, created, ignored } = db.upsertFiveNineDraft(record);
       let siteStatus = record.tp2_floor_reached ? 'tp2_floor_received'
         : record.tp3_status === 'flipped' ? 'tp3_received' : 'draft_received';
       if (ignored) {
@@ -183,6 +185,29 @@ app.post('/api/five-nine-entry/records', (req, res) => {
         // stored, no draft/signal/email. The whitelisted received ack lets
         // the Sender mark it sent instead of retrying forever.
         return res.status(200).json({ ok: true, status: 'discarded', site_status: siteStatus });
+      }
+      // Auto-publish (owner's switch on the Owner page, 2026-12-30):
+      // when it is ON, a brand-new plain draft publishes itself in
+      // this same request — the same publish gates and the same
+      // announce as his Publish click, so one MT4 tap does all
+      // three: draft in, bridge sent (by the Sender), signal live.
+      // When it is OFF (the default), or a gate blocks the draft,
+      // the draft simply waits, exactly as before. A publish
+      // failure never fails the ingest: the draft stays waiting
+      // and he can publish it by hand.
+      if (created && draft.status === 'draft' &&
+          record.tp3_status !== 'flipped' && !record.tp2_floor_reached &&
+          db.getSetting('five_nine_auto_publish') === 'on' &&
+          !fiveNine.publishBlockReason(draft)) {
+        try {
+          const pub = db.publishFiveNineDraft(draft.id, fiveNine.publicPair(draft.pair));
+          if (pub && pub.signal) {
+            if (pub.created) announceNewSignal(pub.signal);
+            draft = db.getFiveNineDraft(draft.id) || draft;
+          }
+        } catch (e) {
+          console.error('Five Nine Entry auto-publish failed; draft left waiting.');
+        }
       }
       if (draft.status === 'published' && draft.signal_id && record.tp3_status === 'flipped') {
         // Transition and retries both enter the unique-row service; a
@@ -1613,6 +1638,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     storeHealth,
     smtpConfigured: mail.smtpConfigured(),
     fiveNineDrafts: db.listFiveNineDrafts(),
+    fiveNineAutoPublish: db.getSetting('five_nine_auto_publish') === 'on',
     tp3Recommendations: db.listTp3Recommendations(),
     tp3RecommendationOwnerEmails: db.listAllTp3RecommendationOwnerEmails(),
     levelHitEmails: db.listAllLevelHitEmails(),
@@ -1783,6 +1809,18 @@ app.post('/owner/signals/:id/level-hits/:level/resend', auth.requireOwner, async
 // duplicate and no second notice — and the first publish posts exactly
 // like a hand-typed signal: locked $20 signal, NEW until midnight New
 // York, and the same pair-only Telegram / Discord / email notice.
+// Auto-publish switch (owner's order, 2026-12-30): one persistent
+// setting, flipped only here on the Owner page. ON means every new
+// Five Nine Entry draft publishes itself on arrival (see the ingest
+// route); it stays on until he turns it off. Default is OFF.
+app.post('/owner/five-nine-entry/auto-publish', auth.requireOwner, (req, res) => {
+  const on = !!(req.body && req.body.auto_publish === 'on');
+  db.setSetting('five_nine_auto_publish', on ? 'on' : 'off');
+  return res.redirect('/owner?notice=' + encodeURIComponent(on
+    ? 'Auto-publish is ON — each new Five Nine Entry draft will publish itself the moment it arrives.'
+    : 'Auto-publish is OFF — drafts wait for your Publish or Discard click.'));
+});
+
 app.post('/owner/five-nine-entry/:id/publish', auth.requireOwner, (req, res) => {
   const draft = db.getFiveNineDraft(Number(req.params.id));
   if (!draft) return res.redirect('/owner?error=' + encodeURIComponent('Draft not found.'));
