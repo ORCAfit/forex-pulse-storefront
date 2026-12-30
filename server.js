@@ -44,6 +44,7 @@ const robotBuilds = createRobotBuildService({ db, mail, storageDir: path.join(DA
 const pwa = require('./src/pwa');
 const challengeWorkbook = require('./src/challenge-workbook');
 const xpTools = require('./src/xp-tools');
+const mt4Intro = require('./src/mt4-intro');
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1541,6 +1542,20 @@ app.get('/downloads/4xp-tools.html', (req, res) => {
   const buf = xpTools.toolsBuffer();
   res.setHeader('Content-Type', xpTools.HTML_CONTENT_TYPE);
   res.setHeader('Content-Disposition', `attachment; filename="${xpTools.DOWNLOAD_FILENAME}"`);
+  res.setHeader('Content-Length', buf.length);
+  res.end(buf);
+});
+
+// Third free offer (owner order 2026-12-30): the Introduction to MT4
+// page — an original plain-language beginner tool, baked into
+// src/mt4-intro.js as base64 and served from this public route, no
+// token, no email gate, no login, same as the offers above. The
+// homepage card sits directly under the MT4 Bridge section, right
+// above Tech Support.
+app.get('/downloads/introduction-to-mt4.html', (req, res) => {
+  const buf = mt4Intro.introBuffer();
+  res.setHeader('Content-Type', mt4Intro.HTML_CONTENT_TYPE);
+  res.setHeader('Content-Disposition', `attachment; filename="${mt4Intro.DOWNLOAD_FILENAME}"`);
   res.setHeader('Content-Length', buf.length);
   res.end(buf);
 });

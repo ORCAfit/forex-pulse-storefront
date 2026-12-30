@@ -686,6 +686,23 @@ function courseCard() {
 }
 
 
+// --- Introduction to MT4 card (owner order 2026-12-30) -------------------
+// Free beginner download: an original plain-language, interactive
+// introduction to MetaTrader 4 (not the manual's text). Sits directly
+// under the MT4 Bridge section, right above Tech Support, at the same
+// full width as the Bridge section so it stays in proportion — the
+// owner's placement reasoning: a visitor who reads it may not need
+// Tech Support, and if they do, it is right there. The button
+// downloads the page from the public route — no gate of any kind.
+function mt4IntroSection() {
+  return `<section class="card" id="mt4-intro">
+  <h2>Introduction to MT4</h2>
+  <p>A plain, step-by-step introduction to MetaTrader 4 for beginners — the windows, the charts, placing and managing a trade, and indicators and Expert Advisors. Tick each step off as you do it on your own MT4.</p>
+  <p><a class="btn btn-gold" href="/downloads/introduction-to-mt4.html" download>Introduction to MT4 — free, click to download</a></p>
+  <p class="fine">Education only — not financial advice. Trading carries risk.</p>
+</section>`;
+}
+
 // --- 4xPulse MT4 Bridge section (owner-approved copy, 2026-12-27
 // draft; announcement placed 2026-12-27, sales wiring added the same
 // night at the owner's order — the OWN IT door carries the standard
@@ -873,6 +890,8 @@ ${tutorialSection()}
 ${indicatorsSection(indicatorAvailability || {})}
 
 ${bridgeSection(indicatorAvailability || {})}
+
+${mt4IntroSection()}
 
 ${supportSection()}
 
