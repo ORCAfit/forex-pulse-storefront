@@ -771,3 +771,28 @@ input, select, textarea { border-radius: 6px !important; background: #0d1730; bo
 
 /* Footer */
 footer { border-top: 1px solid #2a3d63; }
+
+/* Two-by-two offers (owner order 2026-12-30): the four intro offer cards
+   run two side by side on wide screens — 20 Pip Challenge beside Know
+   Your Risk Before Entry, Subscription beside the Course — so the intro
+   no longer leaves empty space on both sides. On narrow screens they
+   stack back into one column. Layout only: no copy, link or form change. */
+.offer-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  max-width: 1080px;
+  margin: 10px auto 4px;
+  align-items: stretch;
+}
+.offer-row .challenge-card,
+.offer-row .subscription-card,
+.offer-row .course-card {
+  max-width: none;
+  width: auto;
+  margin: 0;
+  height: 100%;
+}
+@media (max-width: 760px) {
+  .offer-row { grid-template-columns: 1fr; }
+}
