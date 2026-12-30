@@ -665,7 +665,33 @@ function recordSignalLevelHits(id, hits) {
 }
 
 function deleteSignal(id) {
-  db.prepare('DELETE FROM signals WHERE id = ?').run(id);
+  // A signal published from a Five Nine Entry draft could never be
+  // deleted (found live 2026-12-30, owner deleting a test signal):
+  // the draft row — and the signal's own tracking rows — reference
+  // the signal, and the foreign-key check refused the bare DELETE,
+  // so the Owner Delete button returned a server error. The draft
+  // itself is the record and is never deleted (owner's rule), so it
+  // is detached (signal_id set NULL) and kept; the signal's own
+  // operational rows (deliveries, TP3 recommendation and its email
+  // rows, closing emails, level-hit emails) go with the signal.
+  // Orders are NOT touched: a signal with orders still cannot be
+  // deleted, exactly as before — a sold signal is a sales record.
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE five_nine_entry_drafts SET signal_id = NULL WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_subscriber_deliveries WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_tp3_recommendation_subscriber_emails WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_tp3_recommendation_emails WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_tp3_recommendation_owner_emails WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_tp3_recommendations WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_closing_emails WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signal_level_hit_emails WHERE signal_id = ?').run(id);
+    db.prepare('DELETE FROM signals WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
 
 function createOrder({ signalId, buyerName, buyerEmail, accessToken }) {
