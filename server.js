@@ -45,6 +45,7 @@ const pwa = require('./src/pwa');
 const challengeWorkbook = require('./src/challenge-workbook');
 const xpTools = require('./src/xp-tools');
 const mt4Intro = require('./src/mt4-intro');
+const cheatSheetImage = require('./src/cheat-sheet-image');
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1323,9 +1324,21 @@ app.get('/download/:token/:product', (req, res) => {
   }
   const productId = req.params.product;
   const allowed = order.product === 'bundle'
-    ? ['flr', 'fbpi'].includes(productId)
+    ? ['flr', 'fbpi', 'cheatsheet'].includes(productId)
     : order.product === productId;
   if (!allowed) return res.status(404).send('Download not found.');
+  // The FLR - FBPI Cheat Sheet is baked into the code (src/cheat-sheet.js),
+  // not a zip on disk: bundle orders only, served from the baked data,
+  // exactly like the course files. A single-indicator order never
+  // reaches this branch — 'cheatsheet' is not its product id.
+  if (productId === 'cheatsheet') {
+    const sheet = indicators.cheatSheet;
+    const buf = sheet.sheetBuffer();
+    res.setHeader('Content-Type', sheet.CONTENT_TYPE);
+    res.setHeader('Content-Disposition', `attachment; filename="${sheet.DOWNLOAD_FILENAME}"`);
+    res.setHeader('Content-Length', buf.length);
+    return res.end(buf);
+  }
   const fullPath = indicators.downloadPath(productId);
   if (!fullPath) {
     return res.status(404).send('This download is not available yet. Please contact Forex Pulse — your payment is recorded and the file will be sent to you.');
@@ -1584,6 +1597,24 @@ app.get('/downloads/introduction-to-mt4.html', (req, res) => {
   res.setHeader('Content-Length', buf.length);
   res.end(buf);
 });
+
+// --- the FLR - FBPI Cheat Sheet picture (owner order 2026-12-31) -----------
+// The owner's own screenshot of the session board, used AS IS — the
+// photo itself never changes; it is shown on the homepage directly
+// under the FLR + FBPI bundle card, inside a navy-and-gold frame.
+// Nothing else on the page changes. Baked into src/cheat-sheet-image.js
+// as base64 (the codebase pattern for shipped assets) and served
+// inline from this one public route — it is a page picture, not a
+// download, so no Content-Disposition.
+app.get('/flr-fbpi-cheat-sheet.jpg', (req, res) => {
+  const buf = cheatSheetImage.imageBuffer();
+  res.setHeader('Content-Type', cheatSheetImage.CONTENT_TYPE);
+  res.setHeader('Content-Length', buf.length);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.end(buf);
+});
+
+
 
 // --- owner routes ----------------------------------------------------------
 app.get('/owner/login', (req, res) => {

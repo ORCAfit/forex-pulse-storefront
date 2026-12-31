@@ -438,10 +438,24 @@ function indicatorsSection(avail) {
       <p>Bought together: $299 — $49 less than buying them separately.</p>
       <p class="fine">FLR-MT4-001 + FBPI-MT4-001</p>
       <p>Both indicators together: use FBPI for direction, FLR for the level. One payment, both downloads, licensed for your own use only.</p>
+      <p><b>Included with the bundle:</b> the FLR - FBPI Cheat Sheet — the session system. Asian sets the range, London trades the Asian range, New York trades the London range.</p>
       <p class="ind-price">${bundle.priceLabel} <span class="ind-per">one-time · launch price</span> <span class="ind-save">Save $49 vs. buying separately</span></p>
       ${buyForm(bundle)}
     </article>
   </div>
+  <div class="csb" id="cheat-sheet">
+    <h3 class="csb-title">FLR - FBPI Cheat Sheet</h3>
+    <p class="csb-sub">The session system — included with the bundle.</p>
+    <img class="csb-photo" src="/flr-fbpi-cheat-sheet.jpg" alt="FLR - FBPI Cheat Sheet — the session board: Asian sets the range, London trades the Asian range, New York trades the London range" loading="lazy">
+    <p class="csb-cap">ASIAN SETS THE RANGE · LONDON TRADES THE ASIAN RANGE · NEW YORK TRADES THE LONDON RANGE</p>
+  </div>
+  <style>
+  .csb{background:#0a1e3c;border:1px solid #c9a227;border-radius:12px;padding:18px;margin:18px 0 4px;color:#eef2f9}
+  .csb-title{color:#c9a227;margin:0 0 2px;font-size:1.3rem}
+  .csb-sub{color:#aebdd4;margin:0 0 14px}
+  .csb-photo{display:block;width:100%;height:auto;border:1px solid #c9a227;border-radius:8px}
+  .csb-cap{color:#c9a227;font-family:ui-monospace,Menlo,Consolas,monospace;text-align:center;margin:12px 0 0;letter-spacing:.03em}
+  </style>
   <div class="license-box">
     <h3>License terms</h3>
     <p>Copyright (C) 2026 DEUS. All rights reserved.</p>

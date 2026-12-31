@@ -23,6 +23,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const cheatSheet = require('./cheat-sheet');
 
 const DOWNLOADS_DIR = path.join(__dirname, '..', 'downloads');
 
@@ -127,12 +128,28 @@ function productDownloads(product) {
 
 // Every package a purchase delivers, with its contents listed for the
 // download page and the buyer email: [{ productId, filename, items }]
+// The bundle also delivers the FLR - FBPI Cheat Sheet (owner order
+// 2026-12-31): a baked-in file, not a zip, appended here so the
+// download page and the buyer email list it beside the two zips. It is
+// served only to bundle orders, by the /download/:token/cheatsheet
+// route in server.js.
 function packageContents(product) {
-  return productDownloads(product).map((d) => ({
+  const out = productDownloads(product).map((d) => ({
     productId: d.productId,
     filename: d.filename,
     items: PRODUCTS[d.productId].contents,
   }));
+  if (product.id === 'bundle') {
+    out.push({
+      productId: 'cheatsheet',
+      filename: cheatSheet.DOWNLOAD_FILENAME,
+      items: [
+        'FLR - FBPI Cheat Sheet — the session system: Asian sets the range, London trades the Asian range, New York trades the London range',
+        'Works offline: open the file in any browser, no connection needed',
+      ],
+    });
+  }
+  return out;
 }
 
 function filePresent(filename) {
@@ -142,8 +159,12 @@ function filePresent(filename) {
 }
 
 // Buyable only when every package the purchase delivers exists on disk.
+// The bundle must also be able to deliver the baked-in Cheat Sheet
+// whole, so its data integrity is part of bundle availability.
 function isAvailable(product) {
-  return productDownloads(product).every((d) => filePresent(d.filename));
+  if (!productDownloads(product).every((d) => filePresent(d.filename))) return false;
+  if (product.id === 'bundle') return cheatSheet.isAvailable();
+  return true;
 }
 
 function availability() {
@@ -167,4 +188,5 @@ module.exports = {
   PRODUCTS, SINGLE_PRODUCTS, DOWNLOADS_DIR,
   productFiles: productDownloads, productDownloads, packageContents,
   filePresent, isAvailable, availability, downloadPath,
+  cheatSheet,
 };
