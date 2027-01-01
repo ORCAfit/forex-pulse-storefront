@@ -106,6 +106,26 @@ async function sendMailWithFallback(options) {
   return { sent: false, reason: 'send_failed', error: lastError ? lastError.message : 'send failed' };
 }
 
+// The setup levels block shared by the buyer unlock email and the
+// detailed Owner email (owner's instruction, 2026-12-31): yesterday's
+// D1 open / high / low / close, shown only when the signal carries all
+// four (Entry v1.18 drafts). Same wording as the buyer setup box on the
+// website.
+function prevLevelsEmailBlock(signal) {
+  const hasPrev = [signal.prev_open, signal.prev_high, signal.prev_low, signal.prev_close]
+    .every((v) => v !== null && v !== undefined && Number(v) > 0);
+  if (!hasPrev) return '';
+  return `
+      <h3 style="color:#b8860b">The setup behind this signal</h3>
+      <p style="color:#666;font-size:13px">From yesterday's daily bar (D1)</p>
+      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
+        <tr><td><b>Open</b></td><td>${esc(signal.prev_open)}</td></tr>
+        <tr><td><b>High</b></td><td>${esc(signal.prev_high)}</td></tr>
+        <tr><td><b>Low</b></td><td>${esc(signal.prev_low)}</td></tr>
+        <tr><td><b>Close</b></td><td>${esc(signal.prev_close)}</td></tr>
+      </table>`;
+}
+
 function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl, viaSubscription }) {
   const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
   const posted = new Date(signal.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
@@ -136,6 +156,7 @@ function signalEmailHtml({ buyerName, signal, unlockUrl, calculatorUrl, viaSubsc
         <tr><td><b>Stop loss</b></td><td>${signal.stop_loss}</td></tr>
         <tr><td><b>Posted</b></td><td>${posted} (New York)</td></tr>
       </table>
+      ${prevLevelsEmailBlock(signal)}
       <p>You can view it any time here: <a href="${unlockUrl}">${unlockUrl}</a></p>
       ${bonus}
       <p style="color:#666;font-size:13px">Trading involves risk. Signals are not guaranteed. This is not financial advice.</p>
@@ -475,17 +496,7 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
 function ownerSignalPostedEmailHtml({ signal }) {
   const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
   const posted = new Date(signal.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
-  const hasPrev = [signal.prev_open, signal.prev_high, signal.prev_low, signal.prev_close]
-    .every((v) => v !== null && v !== undefined && Number(v) > 0);
-  const prevBlock = hasPrev ? `
-      <h3 style="color:#b8860b">The setup behind this signal</h3>
-      <p style="color:#666;font-size:13px">From yesterday's daily bar (D1)</p>
-      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
-        <tr><td><b>Open</b></td><td>${esc(signal.prev_open)}</td></tr>
-        <tr><td><b>High</b></td><td>${esc(signal.prev_high)}</td></tr>
-        <tr><td><b>Low</b></td><td>${esc(signal.prev_low)}</td></tr>
-        <tr><td><b>Close</b></td><td>${esc(signal.prev_close)}</td></tr>
-      </table>` : '';
+  const prevBlock = prevLevelsEmailBlock(signal);
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse Owner — new signal posted</h2>
@@ -635,7 +646,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   });
 }
 
-module.exports = { sendOwnerSignalPostedEmail, ownerSignalPostedEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+module.exports = { sendOwnerSignalPostedEmail, ownerSignalPostedEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, signalEmailHtml, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
   sendRobotEmail, robotEmailHtml, sendRobotBuildFailedOwnerEmail, robotBuildFailedOwnerEmailHtml, maskAccountNumber,
   sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml,
   // Email counts as configured when EITHER route is set: with only the

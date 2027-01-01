@@ -234,3 +234,19 @@ test('both publish paths carry the bar to the signal; the buyer page serves it; 
     child.kill('SIGKILL');
   }
 });
+
+test('buyer unlock email carries the setup levels when the signal has them', () => {
+  const mail = require('../src/mail');
+  const withPrev = {
+    pair: 'EUR/USD', direction: 'BUY', entry: 1.0852, stop_loss: 1.077,
+    take_profit: 1.0932, tp1: 1.0932, tp2: 1.1012, created_at: '2026-12-31T22:00:00.000Z',
+    ...PREV,
+  };
+  const html = mail.signalEmailHtml({ buyerName: 'Buyer', signal: withPrev, unlockUrl: 'https://4xpulse.com/unlock/x' });
+  assert.ok(html.includes(HEADING));
+  assert.ok(html.includes(CAPTION));
+  for (const v of PREV_FMT) assert.ok(html.includes(v), `unlock email should include ${v}`);
+  const bare = { ...withPrev, prev_open: null, prev_high: null, prev_low: null, prev_close: null };
+  const htmlBare = mail.signalEmailHtml({ buyerName: 'Buyer', signal: bare, unlockUrl: 'https://4xpulse.com/unlock/x' });
+  assert.ok(!htmlBare.includes(HEADING));
+});
