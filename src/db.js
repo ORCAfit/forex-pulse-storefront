@@ -263,7 +263,11 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_subscribers_token ON subscribers(access_token);
   CREATE INDEX IF NOT EXISTS idx_subscribers_subscription ON subscribers(stripe_subscription_id);
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_referral_code ON subscribers(referral_code);
+  -- NOTE: the unique index on subscribers(referral_code) is created in
+  -- the affiliate migration block below, AFTER the column is added —
+  -- creating it here crashes the boot on any database whose subscribers
+  -- table predates the referral program ("no such column:
+  -- referral_code", the 2027-01-01 failed deploy).
   -- Affiliate referrals (owner order 2027-01-01): one row per new
   -- paid subscriber who joined through a member's referral link and
   -- earned that member one free month. referred_subscriber_id is
