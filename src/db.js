@@ -429,10 +429,22 @@ db.exec(`
     // to tell a system-closed signal (still releasable) from a
     // hand-closed one (which supersedes the recommendation).
     auto_result: 'TEXT',
+    // Previous closed D1 bar for the pair (owner order, 2026-12-31):
+    // prev_open / prev_high / prev_low / prev_close, read by the
+    // indicator at draft time and carried onto the signal at publish
+    // (see publishFiveNineDraft). Buyer-only — rendered solely on the
+    // unlocked signal views, never on a locked or public surface.
+    // NULL when the draft carried no previous-day bar (older
+    // indicator versions send none).
+    prev_open: 'REAL', prev_high: 'REAL', prev_low: 'REAL', prev_close: 'REAL',
   };
   for (const [name, type] of Object.entries(add)) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE signals ADD COLUMN ${name} ${type}`);
   }
+  // The handwritten pair setup note mechanism was replaced the same
+  // day by the automatic previous-day levels above: drop its snapshot
+  // column wherever an earlier build added it. Nothing reads it.
+  if (cols.includes('setup_note')) db.exec('ALTER TABLE signals DROP COLUMN setup_note');
 }
 db.exec(`
   -- Five Nine Entry drafts from the MT4 indicator (contract in
@@ -460,6 +472,10 @@ db.exec(`
     tp3_time TEXT,
     status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','discarded')),
     signal_id INTEGER REFERENCES signals(id),
+    prev_open REAL,
+    prev_high REAL,
+    prev_low REAL,
+    prev_close REAL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -568,6 +584,17 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_level_hit_emails_signal ON signal_level_hit_emails(signal_id);
 `);
+
+// Previous-day-bar migration for draft tables created before the four
+// prev_* columns existed (owner order, 2026-12-31). All nullable: a
+// draft sent by an older indicator version simply carries no bar.
+{
+  const cols = db.prepare('PRAGMA table_info(five_nine_entry_drafts)').all().map((c) => c.name);
+  const add = { prev_open: 'REAL', prev_high: 'REAL', prev_low: 'REAL', prev_close: 'REAL' };
+  for (const [name, type] of Object.entries(add)) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE five_nine_entry_drafts ADD COLUMN ${name} ${type}`);
+  }
+}
 
 // TP2-floor migration for databases created before the floor existed.
 // Nullable/defaulted columns preserve every recommendation already held,
@@ -1422,6 +1449,13 @@ function mergedTp3(existing, record) {
  */
 function upsertFiveNineDraft(record) {
   const ts = nowIso();
+  // The previous-day bar is optional (older indicator versions send
+  // none): anything that is not a finite number stores as NULL.
+  const prevNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const prev = {
+    open: prevNum(record.prev_open), high: prevNum(record.prev_high),
+    low: prevNum(record.prev_low), close: prevNum(record.prev_close),
+  };
   const existing = getFiveNineDraftByClientId(record.client_id);
   if (!existing && (record.tp3_status === 'flipped' || record.tp2_floor_reached)) {
     return { draft: null, created: false, ignored: true };
@@ -1430,12 +1464,15 @@ function upsertFiveNineDraft(record) {
     const r = db.prepare(`INSERT INTO five_nine_entry_drafts
       (client_id, pair, timeframe, direction, rank, opening_price, opening_time,
        stop_loss, renko_dot, renko_dot_time, tp1, tp2, tp3_status, tp3_price,
-       tp3_time, status, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+       tp3_time, prev_open, prev_high, prev_low, prev_close,
+       status, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       record.client_id, record.pair, record.timeframe, record.direction,
       record.rank, record.opening_price, record.opening_time, record.stop_loss,
       record.renko_dot, record.renko_dot_time, record.tp1, record.tp2,
-      record.tp3_status, record.tp3_price, record.tp3_time, 'draft', ts, ts);
+      record.tp3_status, record.tp3_price, record.tp3_time,
+      prev.open, prev.high, prev.low, prev.close,
+      'draft', ts, ts);
     return { draft: getFiveNineDraft(r.lastInsertRowid), created: true };
   }
   const tp3 = mergedTp3(existing, record);
@@ -1443,11 +1480,15 @@ function upsertFiveNineDraft(record) {
     db.prepare(`UPDATE five_nine_entry_drafts SET pair = ?, timeframe = ?,
       direction = ?, rank = ?, opening_price = ?, opening_time = ?,
       stop_loss = ?, renko_dot = ?, renko_dot_time = ?, tp1 = ?, tp2 = ?,
-      tp3_status = ?, tp3_price = ?, tp3_time = ?, updated_at = ? WHERE id = ?`).run(
+      tp3_status = ?, tp3_price = ?, tp3_time = ?,
+      prev_open = ?, prev_high = ?, prev_low = ?, prev_close = ?,
+      updated_at = ? WHERE id = ?`).run(
       record.pair, record.timeframe, record.direction, record.rank,
       record.opening_price, record.opening_time, record.stop_loss,
       record.renko_dot, record.renko_dot_time, record.tp1, record.tp2,
-      tp3.tp3_status, tp3.tp3_price, tp3.tp3_time, ts, existing.id);
+      tp3.tp3_status, tp3.tp3_price, tp3.tp3_time,
+      prev.open, prev.high, prev.low, prev.close,
+      ts, existing.id);
   } else {
     db.prepare(`UPDATE five_nine_entry_drafts SET tp3_status = ?, tp3_price = ?,
       tp3_time = ?, updated_at = ? WHERE id = ?`)
@@ -1478,7 +1519,11 @@ function discardFiveNineDraft(id) {
  * spelling ("EUR/USD"). An already-published draft returns its linked
  * signal with created: false, so a second click can never duplicate the
  * signal or its notice. take_profit = tp1 keeps the old NOT NULL column
- * filled; tp1/tp2/tp3 carry the real three targets.
+ * filled; tp1/tp2/tp3 carry the real three targets. The draft's
+ * previous-day D1 bar (prev_open / prev_high / prev_low / prev_close,
+ * when the indicator sent one) is carried onto the new signal — this
+ * one function is the publish path for BOTH the Owner Publish click
+ * and auto-publish, so both carry the bar the same way.
  */
 function publishFiveNineDraft(id, publicPairName) {
   const draft = getFiveNineDraft(id);
@@ -1492,11 +1537,13 @@ function publishFiveNineDraft(id, publicPairName) {
   try {
     const r = db.prepare(`INSERT INTO signals
       (pair, direction, entry, take_profit, stop_loss, status, created_at,
-       updated_at, tp1, tp2, tp3_status, tp3_price, tp3_time, timeframe, source)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+       updated_at, tp1, tp2, tp3_status, tp3_price, tp3_time, timeframe, source,
+       prev_open, prev_high, prev_low, prev_close)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       publicPairName, draft.direction, draft.opening_price, draft.tp1,
       draft.stop_loss, 'open', ts, ts, draft.tp1, draft.tp2, draft.tp3_status,
-      draft.tp3_price, draft.tp3_time, draft.timeframe, 'five_nine_entry');
+      draft.tp3_price, draft.tp3_time, draft.timeframe, 'five_nine_entry',
+      draft.prev_open, draft.prev_high, draft.prev_low, draft.prev_close);
     db.prepare("UPDATE five_nine_entry_drafts SET status = 'published', signal_id = ?, updated_at = ? WHERE id = ?")
       .run(r.lastInsertRowid, ts, draft.id);
     db.exec('COMMIT');

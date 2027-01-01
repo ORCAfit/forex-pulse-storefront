@@ -13,6 +13,12 @@
  *   JSON: { client_id, pair, timeframe, direction, rank, opening_price,
  *           opening_time, stop_loss, renko_dot, renko_dot_time, tp1, tp2,
  *           tp3_status, tp3_price, tp3_time }
+ *   A record may also carry the previous closed D1 bar for its pair —
+ *   prev_open, prev_high, prev_low, prev_close — strictly all four or
+ *   none (older indicator versions send none and stay valid). When all
+ *   four are present they must be positive with prev_high >= prev_low.
+ *   The four values ride the draft onto the published signal and are
+ *   shown to its buyer only, with the unlocked levels.
  *   A later TP2-floor event is that same full record plus exactly
  *   tp2_floor_reached: true, tp2_floor_price (positive) and
  *   tp2_floor_time ("YYYY.MM.DD HH:MM:SS"). Those three fields are
@@ -134,6 +140,19 @@ function validateRecord(body) {
         !tp2FloorPriceValid(b.direction, b.tp2, tp3Price, b.tp2_floor_price)) return null;
     floor = { price: b.tp2_floor_price, time: b.tp2_floor_time };
   }
+  // Previous closed D1 bar (owner order, 2026-12-31): optional, and
+  // strictly all-or-none like the floor fields — a partial set, a
+  // non-positive value, or a high below the low makes the whole record
+  // invalid. Absent on records from older indicator versions.
+  const prevFields = ['prev_open', 'prev_high', 'prev_low', 'prev_close'];
+  const prevPresent = prevFields.filter((f) => Object.prototype.hasOwnProperty.call(b, f));
+  let prev = null;
+  if (prevPresent.length) {
+    if (prevPresent.length !== prevFields.length ||
+        !prevFields.every((f) => positive(b[f])) ||
+        b.prev_high < b.prev_low) return null;
+    prev = { open: b.prev_open, high: b.prev_high, low: b.prev_low, close: b.prev_close };
+  }
   return {
     client_id: b.client_id,
     pair: b.pair,
@@ -153,6 +172,10 @@ function validateRecord(body) {
     tp2_floor_reached: !!floor,
     tp2_floor_price: floor ? floor.price : null,
     tp2_floor_time: floor ? floor.time : null,
+    prev_open: prev ? prev.open : null,
+    prev_high: prev ? prev.high : null,
+    prev_low: prev ? prev.low : null,
+    prev_close: prev ? prev.close : null,
   };
 }
 

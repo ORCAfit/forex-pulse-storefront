@@ -66,6 +66,40 @@ const targetText = (s) => (fiveNine.isThreeTp(s)
   ? `TP1 ${s.tp1}, TP2 ${s.tp2}, TP3 ${fiveNine.tp3Label(s)}`
   : `TP ${s.take_profit}`);
 
+// Buyer-only previous-day levels (owner order, 2026-12-31): the
+// previous closed D1 bar for the signal's pair — open, high, low,
+// close — read by the indicator at draft time and carried onto the
+// signal when it was published (see db.publishFiveNineDraft).
+// Rendered ONLY where a buyer or member sees the unlocked levels —
+// the unlocked signal card, the unlock page and the payment success
+// page. NEVER on a locked card, a finished signal's public card, the
+// Performance Log, or any other public or unauthenticated surface,
+// and its existence is never hinted at before payment. A signal
+// whose draft carried no bar renders nothing at all. Prices are
+// formatted per pair with fmtPrice, the same formatter the site's
+// pair cards use for their open / high / low / prev close rows.
+const hasPrevLevels = (s) => !!s && [s.prev_open, s.prev_high, s.prev_low, s.prev_close]
+  .every((v) => typeof v === 'number' && Number.isFinite(v));
+const prevLevelRows = (s) => ['Open', 'High', 'Low', 'Close'].map((label) => {
+  const v = { Open: s.prev_open, High: s.prev_high, Low: s.prev_low, Close: s.prev_close }[label];
+  return `<tr><td><b>${label}</b></td><td>${esc(fmtPrice(s.pair, v))}</td></tr>`;
+}).join('\n    ');
+const prevLevelSpans = (s) => ['Open', 'High', 'Low', 'Close'].map((label) => {
+  const v = { Open: s.prev_open, High: s.prev_high, Low: s.prev_low, Close: s.prev_close }[label];
+  return `<span>${label} <b>${esc(fmtPrice(s.pair, v))}</b></span>`;
+}).join('\n      ');
+const prevLevelsBlock = (s, variant) => {
+  if (!hasPrevLevels(s)) return '';
+  const rows = variant === 'rows'
+    ? `<table class="tbl"><tbody>\n    ${prevLevelRows(s)}\n  </tbody></table>`
+    : `<div class="sig-levels">\n      ${prevLevelSpans(s)}\n    </div>`;
+  return `<div class="setup-note">
+    <h3>The setup behind this signal</h3>
+    <p class="setup-note-caption">From yesterday's daily bar (D1)</p>
+    ${rows}
+  </div>`;
+};
+
 // Owner-only price-hit tracking for an open Five Nine Entry signal:
 // each level (TP1, TP2, stop loss) with its hit state and, when hit,
 // the first hit time (New York, via fmtTime). Recorded by
@@ -333,6 +367,7 @@ function signalCard(s, opts) {
       <span>Stop loss <b>${esc(s.stop_loss)}</b></span>
       <span>Live pips <b class="${livePips == null ? '' : livePips >= 0 ? 'up' : 'down'}">${livePips == null ? '—' : (livePips >= 0 ? '+' : '') + livePips}</b></span>
     </div>
+    ${prevLevelsBlock(s)}
     <p class="unlocked-note">Unlocked — paid $20.</p>`;
   } else if (s.status === 'open') {
     body = `<p class="locked-note">Entry, take profit and stop loss are locked until paid.</p>
@@ -1377,6 +1412,7 @@ function successPage({ order, signal, emailSent, isFirstPurchase }) {
     <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
     <tr><td><b>Posted</b></td><td>${fmtTime(signal.created_at)}</td></tr>
   </tbody></table>
+  ${prevLevelsBlock(signal, 'rows')}
   <p>${emailSent ? 'A confirmation email with these details was sent to ' + esc(order.buyer_email) + '.' : 'Save this page — your unlock link was also emailed to you if email is configured.'}</p>
   <p>Your unlock link (bookmark it): <a href="/unlock/${esc(order.access_token)}">View this signal any time</a></p>
   ${isFirstPurchase ? calculatorBonusBlock(order.access_token) : ''}
@@ -1399,6 +1435,7 @@ function unlockPage({ order, signal, isFirstPurchase }) {
     <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
     <tr><td><b>Posted</b></td><td>${fmtTime(signal.created_at)}</td></tr>
   </tbody></table>
+  ${prevLevelsBlock(signal, 'rows')}
   ${isFirstPurchase ? calculatorBonusBlock(order.access_token) : ''}
   <p><a href="/">← Back to Forex Pulse</a></p>
 </section>`);
