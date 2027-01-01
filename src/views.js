@@ -1169,7 +1169,26 @@ function subscribersSection(subscribers) {
 </section>`;
 }
 
-function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, fiveNineAutoPublish, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, robotBuilds, notice, error }) {
+// --- Affiliates (Owner view only) -------------------------------------------
+// The referral program's record (src/db.js listReferralAffiliates):
+// one row per member who has brought in at least one paid subscriber
+// through their referral link, with the free months those referrals
+// earned. Owner-only — never on a public or member page.
+function affiliatesSection(affiliates) {
+  const rows = affiliates || [];
+  const body = rows.map((a) => `<tr>
+    <td>${esc(a.referrer_email)}</td>
+    <td>${esc(a.paid_referrals)}</td>
+    <td>${esc(a.free_months)}</td>
+  </tr>`).join('');
+  return `<section class="card">
+  <h2>Affiliates — referral rewards (${rows.length})</h2>
+  <p class="fine">One free month is added to a member's membership for each new paid subscriber who joined through that member's referral link. Free months stack with no cap. Owner-only: this list is never shown anywhere public.</p>
+  ${rows.length ? `<table class="tbl"><thead><tr><th>Referring member</th><th>Paid referrals</th><th>Free months granted</th></tr></thead><tbody>${body}</tbody></table>` : '<p class="empty">No referral rewards yet.</p>'}
+</section>`;
+}
+
+function ownerPage({ signals, orders, indicatorOrders, courseOrders, leads, alertSubscribers, subscribers, affiliates, pairStats, todayPairStats, dailySummary, storeHealth, smtpConfigured, fiveNineDrafts, fiveNineAutoPublish, tp3Recommendations, tp3RecommendationOwnerEmails, levelHitEmails, appAnnouncements, supportMasterToken, stealthMasterToken, robotBuilds, notice, error }) {
   const hitEmailsByKey = {};
   for (const e of levelHitEmails || []) {
     const k = `${e.signal_id}:${e.level}`;
@@ -1339,6 +1358,8 @@ ${fiveNineDraftsSection(fiveNineDrafts, fiveNineAutoPublish)}
 
 ${subscribersSection(subscribers)}
 
+${affiliatesSection(affiliates)}
+
 <section class="card">
   <h2>New Buy Signal</h2>
   <form method="post" action="/owner/signals" class="signal-form">
@@ -1461,7 +1482,28 @@ function calculatorBonusBlock(token) {
 // can start from here even before the email lands. The free
 // calculator, when this email earned the grant, is delivered by the
 // welcome email through the same gated /calculator/:token route.
-function subscriptionSuccessPage({ subscriber }) {
+// Affiliate referral section (owner order 2027-01-01): shown on the
+// member's pages with their shareable referral link and their
+// counts. The server builds `referral`:
+//   link — the member's personal referral URL (carries only their
+//     referral code, which unlocks nothing — safe to share, unlike
+//     the personal subscriber link)
+//   paidReferrals — paid subscribers brought in so far
+//   freeMonths — free months earned so far
+// Returns '' when there is no referral data to show.
+function referralSection(referral) {
+  if (!referral || !referral.link) return '';
+  const paid = Number(referral.paidReferrals) || 0;
+  const months = Number(referral.freeMonths) || 0;
+  return `
+  <h3>Refer a subscriber — earn a free month</h3>
+  <p>Share your personal referral link. When someone subscribes through it and their first payment clears, we add one free month to your membership. There is no limit — every paid subscriber you bring in earns you another free month.</p>
+  <p>Your referral link:<br><a href="${esc(referral.link)}">${esc(referral.link)}</a></p>
+  <p><b>${paid} paid subscriber${paid === 1 ? '' : 's'} referred</b> · <b>${months} free month${months === 1 ? '' : 's'} earned</b></p>
+  <p class="fine">Your referral link is safe to share — it does not unlock anything. Keep your personal subscriber link private.</p>`;
+}
+
+function subscriptionSuccessPage({ subscriber, referral }) {
   if (!subscriber) {
     return layout('Subscription', `<section class="card narrow"><h2>Subscription</h2><p>We could not confirm this subscription. If you paid, your welcome email with your personal subscriber link is on its way — otherwise please try again from the subscription card on the homepage.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -1470,6 +1512,7 @@ function subscriptionSuccessPage({ subscriber }) {
   <p>Your $199/month subscription is active for <b>${esc(subscriber.email)}</b>. Every D1 signal is now unlocked for you while your subscription is active, and each new signal will be emailed to you — no $20 per signal, no checkout each day.</p>
   <p>Your personal subscriber link (bookmark it, and keep it private — anyone with it sees your unlocked signals): <a href="/s/${esc(subscriber.access_token)}">Open your subscriber link</a></p>
   <p>Manage or cancel your subscription any time: <a href="/subscription/manage/${esc(subscriber.access_token)}">Manage your subscription</a></p>
+  ${referralSection(referral)}
   <p>Your welcome email has this same link${subscriber.calculator_granted ? ', plus your free Forex Pulse Profit Calculator download (a $49 value)' : ''}.</p>
   <p class="fine">Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk.</p>
   <p><a href="/">← Back to Forex Pulse</a></p>
@@ -1778,7 +1821,7 @@ function memberBoardPage({ subscriber }) {
 </script>`);
 }
 
-function memberBridgeDownloadPage({ subscriber, stealth, robot }) {
+function memberBridgeDownloadPage({ subscriber, stealth, robot, referral }) {
   if (!subscriber) {
     return layout('Download', `<section class="card narrow"><h2>Download not found</h2><p>This link does not match an active 4xPulse Monthly Subscription. If you are a subscriber, check your welcome email for the correct link.</p><p><a href="/">← Back to Forex Pulse</a></p></section>`);
   }
@@ -1791,6 +1834,7 @@ function memberBridgeDownloadPage({ subscriber, stealth, robot }) {
   <p><b>${esc(product.name)}</b> — included with your 4xPulse Monthly Subscription while it is active.</p>
   <p><b><a href="/bridge/${esc(subscriber.access_token)}/download">${esc(pkg.filename)}</a></b></p>
   <ul>${items}</ul>
+  ${referralSection(referral)}
   ${robotBuildSection(robot)}
   ${stealthMintSection(stealth)}
   <h3>Your Forex 5 PM Rule board</h3>
@@ -1863,4 +1907,4 @@ function ownerStealthMintPage({ account, kind, expiry, token, error }) {
 </section>`);
 }
 
-module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, memberBoardPage, BOARD_PAIRS, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc, maskAccount, robotBuildSection };
+module.exports = { layout, publicPage, appLandingPage, ownerLoginPage, ownerPage, ownerStealthMintPage, successPage, unlockPage, subscriptionSuccessPage, indicatorSuccessPage, indicatorDownloadPage, memberBridgeDownloadPage, memberBoardPage, BOARD_PAIRS, courseSuccessPage, courseDownloadPage, fmtTime, fmtDate, esc, maskAccount, robotBuildSection, referralSection, affiliatesSection };

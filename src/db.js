@@ -7,6 +7,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const DB_PATH = process.env.DATABASE_PATH || path.join(__dirname, '..', 'data', 'forex-pulse.db');
@@ -251,6 +252,9 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'active',
     current_period_end TEXT,
     access_token TEXT NOT NULL UNIQUE,
+    referral_code TEXT,
+    referred_by_subscriber_id INTEGER REFERENCES subscribers(id),
+    referral_bonus_period_end TEXT,
     calculator_granted INTEGER NOT NULL DEFAULT 0,
     welcome_email_status TEXT NOT NULL DEFAULT 'pending' CHECK (welcome_email_status IN ('pending','sent','failed','not_configured')),
     welcome_email_error TEXT,
@@ -259,6 +263,29 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_subscribers_token ON subscribers(access_token);
   CREATE INDEX IF NOT EXISTS idx_subscribers_subscription ON subscribers(stripe_subscription_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_referral_code ON subscribers(referral_code);
+  -- Affiliate referrals (owner order 2027-01-01): one row per new
+  -- paid subscriber who joined through a member's referral link and
+  -- earned that member one free month. referred_subscriber_id is
+  -- UNIQUE — a new subscriber can generate at most one referral
+  -- reward, ever, and a webhook replay can never grant twice. The
+  -- row is the permanent record: who referred, who joined, when,
+  -- and the membership end before/after the free month landed.
+  CREATE TABLE IF NOT EXISTS referrals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    referrer_subscriber_id INTEGER NOT NULL REFERENCES subscribers(id),
+    referred_subscriber_id INTEGER NOT NULL UNIQUE REFERENCES subscribers(id),
+    referred_email TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    reward_granted_at TEXT,
+    referrer_period_end_before TEXT,
+    referrer_period_end_after TEXT,
+    member_email_status TEXT NOT NULL DEFAULT 'pending' CHECK (member_email_status IN ('pending','sent','failed','not_configured')),
+    member_email_error TEXT,
+    admin_email_status TEXT NOT NULL DEFAULT 'pending' CHECK (admin_email_status IN ('pending','sent','failed','not_configured')),
+    admin_email_error TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals(referrer_subscriber_id);
   -- One row per signal per subscriber who was ACTIVE when that signal
   -- was published: the record that the unlocked signal email was
   -- delivered to them (src/subscriptions.js). It is also the recipient
@@ -296,6 +323,34 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_tp3_sub_emails_rec ON signal_tp3_recommendation_subscriber_emails(recommendation_id);
 `);
+
+// --- Affiliate referral columns on subscribers (2027-01-01) ---------------
+// Databases created before the referral program have none of the
+// three columns; add the missing ones, then backfill a referral code
+// for every subscriber who lacks one (a code is a random public
+// shareable id — unlike the access token it unlocks nothing).
+{
+  const cols = db.prepare('PRAGMA table_info(subscribers)').all().map((c) => c.name);
+  const add = {
+    referral_code: 'TEXT',
+    referred_by_subscriber_id: 'INTEGER REFERENCES subscribers(id)',
+    referral_bonus_period_end: 'TEXT',
+  };
+  for (const [name, type] of Object.entries(add)) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE subscribers ADD COLUMN ${name} ${type}`);
+  }
+  const used = new Set(
+    db.prepare('SELECT referral_code FROM subscribers WHERE referral_code IS NOT NULL').all().map((r) => r.referral_code)
+  );
+  const missing = db.prepare('SELECT id FROM subscribers WHERE referral_code IS NULL').all();
+  for (const row of missing) {
+    let code = crypto.randomBytes(18).toString('hex');
+    while (used.has(code)) code = crypto.randomBytes(18).toString('hex');
+    used.add(code);
+    db.prepare('UPDATE subscribers SET referral_code = ? WHERE id = ?').run(code, row.id);
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_subscribers_referral_code ON subscribers(referral_code)');
+}
 
 // --- Tech Support lead reason (2026-12-27) --------------------------------
 // The leads table's original CHECK allows only the three assistant-lead
@@ -935,6 +990,23 @@ function subscriberHasAccess(subscriber, now) {
 // is generated once (by the caller, only for a brand-new row) and never
 // changes afterwards, so a subscriber's personal link stays stable
 // across renewals, webhook retries and success-page replays.
+// The later of two ISO instants (either may be null).
+function latestIso(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  return new Date(a).getTime() >= new Date(b).getTime() ? a : b;
+}
+
+// A fresh referral code: random, unguessable enough to share safely
+// (it unlocks nothing — it only attributes a signup), unique across
+// subscribers.
+function generateReferralCode() {
+  for (;;) {
+    const code = crypto.randomBytes(18).toString('hex');
+    if (!db.prepare('SELECT id FROM subscribers WHERE referral_code = ?').get(code)) return code;
+  }
+}
+
 function upsertSubscriber({ email, stripeCustomerId, stripeSubscriptionId, status, currentPeriodEnd, accessToken }) {
   const ts = nowIso();
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -948,17 +1020,22 @@ function upsertSubscriber({ email, stripeCustomerId, stripeSubscriptionId, statu
   if (!existing) {
     const r = db.prepare(`INSERT INTO subscribers
       (email, stripe_customer_id, stripe_subscription_id, status, current_period_end,
-       access_token, calculator_granted, welcome_email_status, created_at, updated_at)
-      VALUES (?,?,?,?,?,?,0,'pending',?,?)`)
+       access_token, referral_code, calculator_granted, welcome_email_status, created_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,0,'pending',?,?)`)
       .run(cleanEmail, stripeCustomerId || null, stripeSubscriptionId || null,
-        status || 'active', currentPeriodEnd || null, accessToken, ts, ts);
+        status || 'active', currentPeriodEnd || null, accessToken, generateReferralCode(), ts, ts);
     return { subscriber: getSubscriber(r.lastInsertRowid), created: true };
   }
+  // A Stripe-side period end never shortens a membership below a
+  // referral bonus end already granted: the free month is the
+  // member's, whatever order lifecycle events arrive in.
+  const effectivePeriodEnd = latestIso(currentPeriodEnd, existing.referral_bonus_period_end);
   db.prepare(`UPDATE subscribers SET email = ?, stripe_customer_id = COALESCE(?, stripe_customer_id),
     stripe_subscription_id = COALESCE(?, stripe_subscription_id), status = ?,
-    current_period_end = COALESCE(?, current_period_end), updated_at = ? WHERE id = ?`)
+    current_period_end = COALESCE(?, current_period_end),
+    referral_code = COALESCE(referral_code, ?), updated_at = ? WHERE id = ?`)
     .run(cleanEmail || existing.email, stripeCustomerId || null, stripeSubscriptionId || null,
-      status || existing.status, currentPeriodEnd || null, ts, existing.id);
+      status || existing.status, effectivePeriodEnd, generateReferralCode(), ts, existing.id);
   return { subscriber: getSubscriber(existing.id), created: false };
 }
 
@@ -996,8 +1073,12 @@ function listActiveSubscribers(now) {
 function updateSubscriberFromStripe(subscriptionId, { status, currentPeriodEnd }) {
   const existing = getSubscriberBySubscriptionId(subscriptionId);
   if (!existing || existing.status === 'revoked') return existing;
+  // Same bonus protection as upsertSubscriber: a Stripe period end
+  // never pulls the membership end back below a granted referral
+  // bonus end.
+  const effectivePeriodEnd = latestIso(currentPeriodEnd, existing.referral_bonus_period_end);
   db.prepare('UPDATE subscribers SET status = ?, current_period_end = COALESCE(?, current_period_end), updated_at = ? WHERE id = ?')
-    .run(status || existing.status, currentPeriodEnd || null, nowIso(), existing.id);
+    .run(status || existing.status, effectivePeriodEnd, nowIso(), existing.id);
   return getSubscriber(existing.id);
 }
 
@@ -1020,6 +1101,128 @@ function revokeSubscriber(id) {
   db.prepare("UPDATE subscribers SET status = 'revoked', current_period_end = ?, updated_at = ? WHERE id = ?")
     .run(ts, ts, id);
   return getSubscriber(id);
+}
+
+// --- Affiliate referrals (owner order 2027-01-01) ---------------------------
+// A member's referral link carries their referral_code (never their
+// access token — the code unlocks nothing). When a visitor who
+// arrived through it completes a paid subscription, the new
+// subscriber's row records the referrer (first recorded referrer
+// wins) and the referrer earns one free month, granted exactly once
+// per referred subscriber by grantReferralReward below.
+function getSubscriberByReferralCode(code) {
+  if (!code) return null;
+  return db.prepare('SELECT * FROM subscribers WHERE referral_code = ?').get(String(code).trim()) || null;
+}
+
+// Record who referred a brand-new subscriber. First recorded
+// referrer wins: a row that already names a referrer keeps it.
+// Self-referral (same subscriber, or the same email on both sides)
+// records nothing.
+function setSubscriberReferrer(referredId, referrerId) {
+  const referred = getSubscriber(referredId);
+  const referrer = getSubscriber(referrerId);
+  if (!referred || !referrer) return null;
+  if (referred.id === referrer.id) return null;
+  if (referred.email.toLowerCase() === referrer.email.toLowerCase()) return null;
+  if (referred.referred_by_subscriber_id) {
+    return referred.referred_by_subscriber_id === referrer.id ? referred : null;
+  }
+  db.prepare('UPDATE subscribers SET referred_by_subscriber_id = ?, updated_at = ? WHERE id = ?')
+    .run(referrer.id, nowIso(), referred.id);
+  return getSubscriber(referred.id);
+}
+
+// One calendar month after an ISO instant, keeping the time of day
+// and clamping the day to the target month's last day (Jan 31 + one
+// month lands on Feb 28/29, never Mar 3).
+function addCalendarMonth(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + 1);
+  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, lastDay));
+  return d.toISOString();
+}
+
+function getReferral(id) {
+  return db.prepare('SELECT * FROM referrals WHERE id = ?').get(id) || null;
+}
+
+function getReferralByReferredSubscriber(subscriberId) {
+  return db.prepare('SELECT * FROM referrals WHERE referred_subscriber_id = ?').get(subscriberId) || null;
+}
+
+// Grant the free month for one referred subscriber: insert the
+// permanent referral row and extend the referrer's membership end by
+// one month, in one transaction. The UNIQUE referred_subscriber_id
+// makes a repeat call (webhook replay, success-page replay) return
+// the existing row with created: false and change nothing — free
+// months stack across DIFFERENT referred subscribers, never twice
+// for the same one.
+function grantReferralReward({ referrerId, referredSubscriberId }) {
+  const referrer = getSubscriber(referrerId);
+  const referred = getSubscriber(referredSubscriberId);
+  if (!referrer || !referred) return null;
+  if (referrer.id === referred.id) return null;
+  if (referrer.email.toLowerCase() === referred.email.toLowerCase()) return null;
+  const existing = getReferralByReferredSubscriber(referred.id);
+  if (existing) return { referral: existing, referrer: getSubscriber(existing.referrer_subscriber_id), created: false };
+  const ts = nowIso();
+  const before = referrer.current_period_end || null;
+  const base = before && new Date(before).getTime() > Date.now() ? before : ts;
+  const after = addCalendarMonth(base);
+  db.exec('BEGIN');
+  try {
+    const r = db.prepare(`INSERT INTO referrals
+      (referrer_subscriber_id, referred_subscriber_id, referred_email, created_at,
+       reward_granted_at, referrer_period_end_before, referrer_period_end_after)
+      VALUES (?,?,?,?,?,?,?)`)
+      .run(referrer.id, referred.id, referred.email, ts, ts, before, after);
+    db.prepare(`UPDATE subscribers SET current_period_end = ?, referral_bonus_period_end = ?,
+      updated_at = ? WHERE id = ?`).run(after, after, ts, referrer.id);
+    db.exec('COMMIT');
+    return { referral: getReferral(r.lastInsertRowid), referrer: getSubscriber(referrer.id), created: true };
+  } catch (e) {
+    db.exec('ROLLBACK');
+    // A concurrent grant for the same referred subscriber won the
+    // UNIQUE race — that row is the one grant.
+    const raced = getReferralByReferredSubscriber(referred.id);
+    if (raced) return { referral: raced, referrer: getSubscriber(raced.referrer_subscriber_id), created: false };
+    throw e;
+  }
+}
+
+function setReferralEmailResult(id, kind, status, error) {
+  if (kind !== 'member' && kind !== 'admin') return null;
+  db.prepare(`UPDATE referrals SET ${kind}_email_status = ?, ${kind}_email_error = ? WHERE id = ?`)
+    .run(status, error || null, id);
+  return getReferral(id);
+}
+
+// One member's referral record: how many paid subscribers they have
+// brought in and how many free months those referrals earned.
+function getReferralStats(subscriberId) {
+  const rows = db.prepare('SELECT * FROM referrals WHERE referrer_subscriber_id = ? ORDER BY created_at ASC, id ASC')
+    .all(subscriberId);
+  return {
+    paidReferrals: rows.length,
+    freeMonths: rows.filter((r) => r.reward_granted_at).length,
+    referrals: rows,
+  };
+}
+
+// The Owner Affiliates list: one row per member who has referred at
+// least one paid subscriber, with their counts.
+function listReferralAffiliates() {
+  return db.prepare(`SELECT s.id AS referrer_subscriber_id, s.email AS referrer_email,
+      COUNT(r.id) AS paid_referrals,
+      SUM(CASE WHEN r.reward_granted_at IS NOT NULL THEN 1 ELSE 0 END) AS free_months
+    FROM referrals r JOIN subscribers s ON s.id = r.referrer_subscriber_id
+    GROUP BY s.id, s.email
+    ORDER BY paid_referrals DESC, s.email ASC`).all();
 }
 
 // --- Subscriber signal deliveries ------------------------------------------
@@ -1760,6 +1963,9 @@ module.exports = {
   getSetting, setSetting,
   subscriberHasAccess, upsertSubscriber, getSubscriber, getSubscriberByToken,
   getSubscriberByEmail, getSubscriberBySubscriptionId, listSubscribers,
+  getSubscriberByReferralCode, setSubscriberReferrer, addCalendarMonth,
+  getReferral, getReferralByReferredSubscriber, grantReferralReward,
+  setReferralEmailResult, getReferralStats, listReferralAffiliates,
   listActiveSubscribers, updateSubscriberFromStripe, setSubscriberCalculatorGranted,
   setSubscriberWelcomeEmailStatus, revokeSubscriber,
   recordSubscriberDelivery, listSubscriberDeliveriesForSignal,

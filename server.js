@@ -474,12 +474,18 @@ async function activateSubscriptionFromSession(session, source) {
     }
     const email = session.customer_email
       || (session.customer_details && session.customer_details.email) || null;
+    // Referral attribution carried through checkout: the Checkout
+    // session metadata first, then the subscription's own metadata
+    // (both were set from the same code at session creation).
+    const referralCode = (session.metadata && session.metadata.referrer_code)
+      || (sub.metadata && sub.metadata.referrer_code) || null;
     const subscriber = await subscriptions.activateFromCheckout({
       email,
       customerId: session.customer ? String(session.customer) : (sub.customer ? String(sub.customer) : null),
       subscriptionId: sub.id,
       status: sub.status,
       currentPeriodEnd: subscriptionPeriodEndIso(sub),
+      referralCode,
     });
     if (subscriber) {
       console.log(`[${source}] Subscription ${sub.id} active for ${subscriber.email} (status ${sub.status}).`);
@@ -1010,6 +1016,39 @@ app.post('/api/course-orders', async (req, res) => {
   }
 });
 
+// --- affiliate referrals (owner order 2027-01-01) --------------------------
+// A member's referral link is /r/<referral code>: the code unlocks
+// nothing (it is NOT their personal subscriber token), it only
+// records who sent this visitor. Landing on it sets a 30-day
+// referral cookie and lands on the homepage subscription card; the
+// /api/subscribe route below carries the code into the Stripe
+// Checkout session metadata (and the subscription's own metadata),
+// and activation reads it back from there — so attribution survives
+// the trip to Stripe and back. An unknown code sets nothing and
+// lands in the same place, so a bad link reveals nothing.
+app.get('/r/:code', (req, res) => {
+  const referrer = db.getSubscriberByReferralCode(req.params.code);
+  if (referrer) {
+    res.cookie('fp_ref', referrer.referral_code, {
+      httpOnly: true, sameSite: 'lax', secure: BASE_URL.startsWith('https'),
+      maxAge: 1000 * 60 * 60 * 24 * 30, path: '/',
+    });
+  }
+  res.redirect('/#subscribe');
+});
+
+// The referral block for a member's own pages: their shareable link
+// plus their counts (src/views.js referralSection renders it).
+function referralForMember(sub) {
+  if (!sub) return null;
+  const stats = db.getReferralStats(sub.id);
+  return {
+    link: subscriptions.referralLink(sub),
+    paidReferrals: stats.paidReferrals,
+    freeMonths: stats.freeMonths,
+  };
+}
+
 // Start a monthly-subscription checkout: Stripe Checkout in
 // subscription mode against the one $199/month Price. Mirrors the
 // signal and indicator checkout shapes; the webhook and /success
@@ -1025,12 +1064,24 @@ app.post('/api/subscribe', async (req, res) => {
   }
   try {
     const priceId = await getSubscriptionPriceId();
+    // Referral attribution: the code the visitor arrived with (the
+    // fp_ref cookie set by /r/<code>) rides in the Checkout session
+    // metadata AND the subscription metadata, so both the webhook
+    // and the /success return can read it back at activation. A code
+    // naming the buyer's own email (self-referral) is dropped here
+    // and again at activation.
+    let referralCode = null;
+    const refCookie = String(req.cookies.fp_ref || '').trim();
+    if (refCookie) {
+      const referrer = db.getSubscriberByReferralCode(refCookie);
+      if (referrer && referrer.email.toLowerCase() !== email) referralCode = referrer.referral_code;
+    }
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       line_items: [{ price: priceId, quantity: 1 }],
       customer_email: email,
-      metadata: { kind: 'subscription' },
-      subscription_data: { metadata: { kind: 'subscription' } },
+      metadata: referralCode ? { kind: 'subscription', referrer_code: referralCode } : { kind: 'subscription' },
+      subscription_data: { metadata: referralCode ? { kind: 'subscription', referrer_code: referralCode } : { kind: 'subscription' } },
       success_url: `${BASE_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${BASE_URL}/?checkout=cancelled`,
     });
@@ -1117,7 +1168,13 @@ app.get('/success', async (req, res) => {
           maxAge: 1000 * 60 * 60 * 24 * 30, path: '/',
         });
       }
-      return res.send(views.subscriptionSuccessPage({ subscriber }));
+      // The referral cookie has done its job once a subscription
+      // activates on this browser — clear it so a later signup from
+      // the same browser is never attributed by accident.
+      res.clearCookie('fp_ref', { path: '/' });
+      return res.send(views.subscriptionSuccessPage({
+        subscriber, referral: subscriber ? referralForMember(subscriber) : null,
+      }));
     }
     let order = db.getOrderBySession(session.id);
     if (session.payment_status === 'paid' && order) {
@@ -1440,6 +1497,7 @@ app.get('/bridge/:token', (req, res) => {
   }
   res.send(views.memberBridgeDownloadPage({
     subscriber: sub, stealth: stealthForMember(sub), robot: robotForMember(sub),
+    referral: referralForMember(sub),
   }));
 });
 
@@ -1456,6 +1514,7 @@ app.post('/bridge/:token/robot', (req, res) => {
     return res.status(400).send(views.memberBridgeDownloadPage({
       subscriber: sub, stealth: stealthForMember(sub),
       robot: { ...robotForMember(sub), error: parsed.error },
+      referral: referralForMember(sub),
     }));
   }
   db.queueRobotBuild({
@@ -1478,6 +1537,7 @@ app.post('/bridge/:token/stealth-token', (req, res) => {
   if (err) {
     return res.status(400).send(views.memberBridgeDownloadPage({
       subscriber: sub, stealth: { ...stealthForMember(sub), error: err },
+      referral: referralForMember(sub),
     }));
   }
   db.addStealthMint({ buyerEmail: sub.email, account, kind: 'M' });
@@ -1692,6 +1752,7 @@ app.get('/owner', auth.requireOwner, async (req, res) => {
     leads: db.listLeads(),
     alertSubscribers: db.listAlertSubscribers(),
     subscribers: db.listSubscribers(),
+    affiliates: db.listReferralAffiliates(),
     pairStats: db.pairWinLoss(),
     todayPairStats: todayStats,
     // Owner-only auto-built daily summary (same builder as the public

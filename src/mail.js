@@ -646,7 +646,72 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   });
 }
 
-module.exports = { sendOwnerSignalPostedEmail, ownerSignalPostedEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, signalEmailHtml, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+// Affiliate referral emails (owner order 2027-01-01): when a member
+// earns a free month because a new paid subscriber joined through
+// their referral link, the member is emailed the news with their new
+// membership end date, and a confirmation copy of the payout goes to
+// the owner's mailbox (admin@4xpulse.com — the caller passes it; no
+// address is hardcoded here). Neither email carries any signal or
+// trading content, and the new subscriber is never emailed about the
+// referral. Same SMTP / not-configured behaviour as every send here.
+function referralDateLabel(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+function referralRewardEmailHtml({ newPeriodEnd, referralLink, paidReferrals, freeMonths }) {
+  const endLabel = referralDateLabel(newPeriodEnd);
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse — you earned a free month</h2>
+      <p>Good news — a new paid subscriber joined the 4xPulse Monthly Subscription through your referral link.</p>
+      <p>We have added <b>one free month</b> to your membership. Your membership now runs through <b>${esc(endLabel)}</b>.</p>
+      <p>So far you have brought in <b>${esc(paidReferrals)}</b> paid subscriber${Number(paidReferrals) === 1 ? '' : 's'} and earned <b>${esc(freeMonths)}</b> free month${Number(freeMonths) === 1 ? '' : 's'}. There is no limit — every paid subscriber who joins through your link earns you another free month.</p>
+      ${referralLink ? `<p>Your referral link:<br><a href="${esc(referralLink)}">${esc(referralLink)}</a></p>` : ''}
+      <p style="color:#666;font-size:13px">Trading forex carries risk.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendReferralRewardEmail({ to, newPeriodEnd, referralLink, paidReferrals, freeMonths }) {
+  return sendMailWithFallback({
+    to,
+    subject: 'Forex Pulse — you earned a free month',
+    html: referralRewardEmailHtml({ newPeriodEnd, referralLink, paidReferrals, freeMonths }),
+  });
+}
+
+function referralAdminConfirmationEmailHtml({ referrerEmail, referredEmail, newPeriodEnd }) {
+  const endLabel = referralDateLabel(newPeriodEnd);
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse Owner — referral free month granted</h2>
+      <p>A referral reward has been recorded on 4xpulse.com:</p>
+      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
+        <tr><td><b>Referring member</b></td><td>${esc(referrerEmail)}</td></tr>
+        <tr><td><b>New paid subscriber</b></td><td>${esc(referredEmail)}</td></tr>
+        <tr><td><b>Reward</b></td><td>One free month</td></tr>
+        <tr><td><b>Member's new membership end</b></td><td>${esc(endLabel)}</td></tr>
+      </table>
+      <p>The full referral record is in the Affiliates section of the Owner page.</p>
+      <p style="color:#666;font-size:13px">Private Owner email only — confirmation of a referral payout.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendReferralAdminConfirmationEmail({ to, referrerEmail, referredEmail, newPeriodEnd }) {
+  if (!smtpRoutes().length) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
+  return sendMailWithFallback({
+    to,
+    subject: 'Forex Pulse Owner — referral free month granted',
+    html: referralAdminConfirmationEmailHtml({ referrerEmail, referredEmail, newPeriodEnd }),
+  });
+}
+
+module.exports = { sendReferralRewardEmail, referralRewardEmailHtml, sendReferralAdminConfirmationEmail, referralAdminConfirmationEmailHtml, sendOwnerSignalPostedEmail, ownerSignalPostedEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, signalEmailHtml, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
   sendRobotEmail, robotEmailHtml, sendRobotBuildFailedOwnerEmail, robotBuildFailedOwnerEmailHtml, maskAccountNumber,
   sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml,
   // Email counts as configured when EITHER route is set: with only the

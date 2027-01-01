@@ -25,6 +25,13 @@
  *   purchase already carried the bonus) and no earlier subscription
  *   grant. Once per email ever, across both paths (db enforces the
  *   signal-order side of the same rule).
+ * - Affiliate referrals (owner order 2027-01-01): a brand-new
+ *   subscriber who arrived through a member's referral link records
+ *   that member as their referrer, and the member earns one free
+ *   month — their membership end extended by one month — the moment
+ *   the new subscriber's first payment clears (activation below).
+ *   Free months stack with no cap; one referred subscriber can earn
+ *   their referrer exactly one month, ever; no self-referral.
  * - A subscriber receives the unlocked email for exactly the signals
  *   published while they were active (recorded in
  *   signal_subscriber_deliveries), and those same deliveries are the
@@ -36,6 +43,10 @@
 const crypto = require('crypto');
 
 const BASE_URL = (process.env.BASE_URL || 'https://4xpulse.com').replace(/\/$/, '');
+
+// The owner's own mailbox: every referral free-month payout is
+// confirmed to this address (owner's explicit order, 2027-01-01).
+const REFERRAL_ADMIN_EMAIL = 'admin@4xpulse.com';
 
 // Stripe has carried current_period_end in two places across API
 // versions: on the subscription itself, and (newer) on its first item.
@@ -55,6 +66,9 @@ function createSubscriptionService({ db, mail }) {
   const calculatorLink = (sub) => `${BASE_URL}/calculator/${sub.access_token}`;
   const bridgeLink = (sub) => `${BASE_URL}/bridge/${sub.access_token}`;
   const boardLink = (sub) => `${BASE_URL}/bridge/${sub.access_token}/board`;
+  // The shareable referral link: it carries only the member's
+  // referral code (which unlocks nothing), never their access token.
+  const referralLink = (sub) => (sub && sub.referral_code ? `${BASE_URL}/r/${sub.referral_code}` : null);
 
   // The welcome email: personal link + (when granted) the calculator
   // link + the Bridge download link + the manage/cancel link. Sent
@@ -80,19 +94,78 @@ function createSubscriptionService({ db, mail }) {
     return db.setSubscriberWelcomeEmailStatus(subscriber.id, 'failed', result.error || 'send failed');
   }
 
+  // Affiliate reward (owner order 2027-01-01): when a brand-new
+  // subscriber's first payment has cleared — this activation is that
+  // moment — a recorded referrer earns one free month. The grant
+  // itself is one-per-referred-subscriber in db.grantReferralReward,
+  // so a webhook replay lands here, finds the existing row, and
+  // sends nothing again. On a fresh grant the member is emailed
+  // their new membership end date and a confirmation copy goes to
+  // the owner's mailbox. Never throws into the activation path.
+  async function maybeGrantReferralReward(subscriber) {
+    if (!subscriber || !subscriber.referred_by_subscriber_id) return null;
+    let result = null;
+    try {
+      result = db.grantReferralReward({
+        referrerId: subscriber.referred_by_subscriber_id,
+        referredSubscriberId: subscriber.id,
+      });
+    } catch (e) {
+      console.error('Referral reward grant failed:', e.message);
+      return null;
+    }
+    if (!result || !result.created) return result;
+    const { referral, referrer } = result;
+    const stats = db.getReferralStats(referrer.id);
+    try {
+      const memberResult = await mail.sendReferralRewardEmail({
+        to: referrer.email,
+        newPeriodEnd: referrer.current_period_end,
+        referralLink: referralLink(referrer),
+        paidReferrals: stats.paidReferrals,
+        freeMonths: stats.freeMonths,
+      });
+      if (memberResult.sent) db.setReferralEmailResult(referral.id, 'member', 'sent');
+      else if (memberResult.reason === 'not_configured') db.setReferralEmailResult(referral.id, 'member', 'not_configured', 'email not configured');
+      else db.setReferralEmailResult(referral.id, 'member', 'failed', memberResult.error || 'send failed');
+    } catch (e) {
+      console.error('Referral reward email to the member failed:', e.message);
+      db.setReferralEmailResult(referral.id, 'member', 'failed', e.message);
+    }
+    try {
+      const adminResult = await mail.sendReferralAdminConfirmationEmail({
+        to: REFERRAL_ADMIN_EMAIL,
+        referrerEmail: referrer.email,
+        referredEmail: subscriber.email,
+        newPeriodEnd: referrer.current_period_end,
+      });
+      if (adminResult.sent) db.setReferralEmailResult(referral.id, 'admin', 'sent');
+      else if (adminResult.reason === 'not_configured') db.setReferralEmailResult(referral.id, 'admin', 'not_configured', 'email not configured');
+      else db.setReferralEmailResult(referral.id, 'admin', 'failed', adminResult.error || 'send failed');
+    } catch (e) {
+      console.error('Referral confirmation email to the owner failed:', e.message);
+      db.setReferralEmailResult(referral.id, 'admin', 'failed', e.message);
+    }
+    return result;
+  }
+
   // Activate (or refresh) a subscriber from a completed subscription
   // checkout. Idempotent: the row is keyed by the Stripe subscription
   // id / email, the access token is minted only for a brand-new row,
   // the calculator grant is decided once per email ever, and the
   // welcome email goes out only until it has been sent once.
-  async function activateFromCheckout({ email, customerId, subscriptionId, status, currentPeriodEnd }) {
+  // referralCode (the referring member's code, carried through the
+  // Checkout session metadata) is recorded only for a brand-new
+  // subscriber row — the first recorded referrer wins, and an
+  // existing subscriber can never be re-attributed.
+  async function activateFromCheckout({ email, customerId, subscriptionId, status, currentPeriodEnd, referralCode }) {
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail) return null;
     const existing = subscriptionId
       ? db.getSubscriberBySubscriptionId(subscriptionId)
       : db.getSubscriberByEmail(cleanEmail);
     const accessToken = existing ? existing.access_token : crypto.randomBytes(24).toString('hex');
-    const { subscriber } = db.upsertSubscriber({
+    const { subscriber, created } = db.upsertSubscriber({
       email: cleanEmail,
       stripeCustomerId: customerId || null,
       stripeSubscriptionId: subscriptionId || null,
@@ -101,11 +174,19 @@ function createSubscriptionService({ db, mail }) {
       accessToken,
     });
     let fresh = subscriber;
+    if (created && referralCode) {
+      const referrer = db.getSubscriberByReferralCode(String(referralCode).trim());
+      if (referrer && referrer.id !== fresh.id
+          && referrer.email.toLowerCase() !== fresh.email.toLowerCase()) {
+        fresh = db.setSubscriberReferrer(fresh.id, referrer.id) || fresh;
+      }
+    }
     if (!fresh.calculator_granted
         && db.countPaidSignalOrders(fresh.email) === 0
         && !db.subscriberCalculatorGranted(fresh.email)) {
       fresh = db.setSubscriberCalculatorGranted(fresh.id);
     }
+    await maybeGrantReferralReward(fresh);
     return sendWelcome(fresh);
   }
 
@@ -204,11 +285,11 @@ function createSubscriptionService({ db, mail }) {
   // src/tp3-recommendation.js and never calls into this module.
 
   return {
-    subscriberLink, manageLink, calculatorLink, bridgeLink, boardLink,
-    sendWelcome, activateFromCheckout,
+    subscriberLink, manageLink, calculatorLink, bridgeLink, boardLink, referralLink,
+    sendWelcome, activateFromCheckout, maybeGrantReferralReward,
     handleSubscriptionUpdated, handleSubscriptionDeleted, handleInvoicePaymentFailed,
     deliverSignalToSubscribers,
   };
 }
 
-module.exports = { createSubscriptionService, subscriptionPeriodEndIso };
+module.exports = { createSubscriptionService, subscriptionPeriodEndIso, REFERRAL_ADMIN_EMAIL };
