@@ -180,8 +180,10 @@ async function sendUnlockEmail({ buyerName, buyerEmail, signal, unlockUrl, calcu
 // first-$20-signal rule), the Bridge package download link (included
 // with the membership, owner order 2026-12-28), and the manage/cancel
 // link (Stripe's hosted customer portal, through this site's
-// redirect). Same SMTP behaviour as every other send here.
-function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl }) {
+// redirect), and the affiliate welcome letter with the member's own
+// referral link (owner order 2027-01-01). Same SMTP behaviour as
+// every other send here.
+function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl, referralUrl }) {
   const bonus = calculatorUrl ? `
       <h3 style="color:#b8860b">Your free bonus: Forex Pulse Profit Calculator (a $49 value)</h3>
       <p>Your subscription includes the Forex Pulse Profit Calculator free — a $49 value, the same bonus a first $20 signal purchase earns. Download it here: <a href="${calculatorUrl}">${calculatorUrl}</a></p>
@@ -205,6 +207,21 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       <h3 style="color:#b8860b">Included with your membership: the Forex 5 PM Rule board</h3>
       <p>Every session day, work your board before the 6 PM signals post: read each of the 16 family members — its key levels, its setup, its direction — and check it off. No signal is called until all 16 family members are read. Your board is here: <a href="${boardUrl}">${boardUrl}</a></p>
       <p>Your board saves to your membership, so it opens with your entries on any device.</p>` : '';
+  // Affiliate welcome letter (owner order 2027-01-01): every new
+  // subscriber is also a new affiliate, so the letter rides in this
+  // welcome email under its own heading, with the member's own
+  // referral link filled in. Owner-approved text — do not reword.
+  const affiliate = referralUrl ? `
+      <h3 style="color:#b8860b">Welcome to the 4xPulse Affiliate Program</h3>
+      <p>Welcome aboard — as a 4xPulse Monthly Subscription member, you're now part of our affiliate program, and you can earn free months.</p>
+      <p>Here's how it works:</p>
+      <p>1. Share your personal referral link: <a href="${esc(referralUrl)}">${esc(referralUrl)}</a></p>
+      <p>2. When someone subscribes through your link and their first payment clears, we add one free month to your membership — automatically. There's nothing to claim and no form to fill in.</p>
+      <p>3. There's no limit. Every paid subscriber you bring in earns you another free month, and the free months stack.</p>
+      <p>You'll know the moment it happens — we email you each time a free month lands, with your new membership end date. You can also watch your referrals and free months anytime on your member page.</p>
+      <p>One caution: your referral link is safe to share — it unlocks nothing. Your personal subscriber link is different. Keep that one private.</p>
+      <p>Thank you for spreading the word.</p>
+      <p>— Forex Pulse</p>` : '';
   return `
     <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
       <h2 style="color:#b8860b">Forex Pulse — your subscription is active</h2>
@@ -215,17 +232,18 @@ function subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl
       ${bridge}
       ${bridgeStealth}
       ${board}
+      ${affiliate}
       <p>Manage or cancel your subscription any time here: <a href="${manageUrl}">${manageUrl}</a></p>
       <p style="color:#666;font-size:13px">Renews monthly. Cancel anytime — your access runs to the end of the month you've paid for. Trading forex carries risk.</p>
       <p>— Forex Pulse</p>
     </div>`;
 }
 
-async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl }) {
+async function sendSubscriptionWelcomeEmail({ buyerEmail, subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl, referralUrl }) {
   return sendMailWithFallback({
     to: buyerEmail,
     subject: 'Forex Pulse — your 4xPulse Monthly Subscription is active',
-    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl }),
+    html: subscriptionWelcomeEmailHtml({ subscriberLink, calculatorUrl, manageUrl, bridgeUrl, boardUrl, referralUrl }),
   });
 }
 
