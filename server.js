@@ -46,6 +46,7 @@ const challengeWorkbook = require('./src/challenge-workbook');
 const xpTools = require('./src/xp-tools');
 const mt4Intro = require('./src/mt4-intro');
 const cheatSheetImage = require('./src/cheat-sheet-image');
+const challengeGuide = require('./src/challenge-guide');
 
 // Fire-and-forget Owner notification for Five Nine price hits that
 // evaluateSignals just recorded for the first time: one Owner email
@@ -1378,6 +1379,38 @@ app.get('/course/:token/:file', (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
   res.setHeader('Content-Length', buf.length);
   res.end(buf);
+});
+
+// --- 20 Pip Challenge Instructional Guide (token-gated, baked-in PDF) ----
+// Owner order 2027-01-01: the guide is a customer/subscriber file —
+// it is linked at the top of the buyer download page and the member
+// Bridge page and served from the baked-in data module
+// (src/challenge-guide.js), never from a public URL. The gate accepts
+// an active subscriber's personal token or ANY paid order's token
+// (signal, indicator or course); the access is re-checked on every
+// hit, exactly like the course and Bridge routes, so a lapsed member
+// and an unpaid order are refused the same way.
+function challengeGuideAccess(token) {
+  if (!token) return false;
+  if (activeSubscriberForToken(token)) return true;
+  const order = db.getOrderByToken(token);
+  if (order && order.status === 'paid') return true;
+  const indicatorOrder = db.getIndicatorOrderByToken(token);
+  if (indicatorOrder && indicatorOrder.status === 'paid') return true;
+  const courseOrder = db.getCourseOrderByToken(token);
+  if (courseOrder && courseOrder.status === 'paid') return true;
+  return false;
+}
+
+app.get('/challenge-guide/:token', (req, res) => {
+  if (!challengeGuideAccess(req.params.token)) {
+    return res.status(404).send('Download not found. If you are a customer or subscriber, check your email for the correct link.');
+  }
+  const buf = challengeGuide.guideBuffer();
+  res.setHeader('Content-Type', challengeGuide.CONTENT_TYPE);
+  res.setHeader('Content-Disposition', `attachment; filename="${challengeGuide.DOWNLOAD_FILENAME}"`);
+  res.setHeader('Content-Length', buf.length);
+  return res.end(buf);
 });
 
 // --- member Bridge download (token-gated, subscription re-checked) -------

@@ -1592,6 +1592,7 @@ function indicatorDownloadPage({ order, stealth, robot }) {
   }).join('');
   return layout('Your indicator download', `<section class="card narrow">
   <h2>Your indicator download</h2>
+  <p><b><a href="/challenge-guide/${esc(order.access_token)}">20 Pip Challenge — Instructional Guide (PDF)</a></b></p>
   <p><b>${esc(product ? product.name : order.product)}</b> — paid $${(order.amount_cents / 100).toFixed(2)} on ${fmtTime(order.paid_at || order.created_at)}</p>
   ${blocks}
   ${robotBuildSection(robot)}
@@ -1786,6 +1787,7 @@ function memberBridgeDownloadPage({ subscriber, stealth, robot }) {
   const items = pkg.items.map((it) => `<li>${esc(it)}</li>`).join('');
   return layout('Your 4xPulse MT4 Bridge download', `<section class="card narrow">
   <h2>Your 4xPulse MT4 Bridge download</h2>
+  <p><b><a href="/challenge-guide/${esc(subscriber.access_token)}">20 Pip Challenge — Instructional Guide (PDF)</a></b></p>
   <p><b>${esc(product.name)}</b> — included with your 4xPulse Monthly Subscription while it is active.</p>
   <p><b><a href="/bridge/${esc(subscriber.access_token)}/download">${esc(pkg.filename)}</a></b></p>
   <ul>${items}</ul>
