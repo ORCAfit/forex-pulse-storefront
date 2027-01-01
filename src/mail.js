@@ -465,6 +465,54 @@ async function sendSignalAlertEmail({ toEmail, signal }) {
   });
 }
 
+// Detailed Owner email for a newly posted signal (owner's instruction,
+// 2026-12-31, replacing the identical generic owner copy of 2026-12-18):
+// the owner alone receives the full signal — pair, direction, entry,
+// targets, stop loss, and, when the signal carries them (Entry v1.18
+// drafts), yesterday's D1 open / high / low / close, the same levels the
+// buyer setup box shows. Owner-only: this email is never sent to
+// customers or alert subscribers; their alert stays generic.
+function ownerSignalPostedEmailHtml({ signal }) {
+  const dir = signal.direction === 'BUY' ? 'BUY signal' : 'SELL signal';
+  const posted = new Date(signal.created_at).toLocaleString('en-US', { timeZone: 'America/New_York' });
+  const hasPrev = [signal.prev_open, signal.prev_high, signal.prev_low, signal.prev_close]
+    .every((v) => v !== null && v !== undefined && Number(v) > 0);
+  const prevBlock = hasPrev ? `
+      <h3 style="color:#b8860b">The setup behind this signal</h3>
+      <p style="color:#666;font-size:13px">From yesterday's daily bar (D1)</p>
+      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
+        <tr><td><b>Open</b></td><td>${esc(signal.prev_open)}</td></tr>
+        <tr><td><b>High</b></td><td>${esc(signal.prev_high)}</td></tr>
+        <tr><td><b>Low</b></td><td>${esc(signal.prev_low)}</td></tr>
+        <tr><td><b>Close</b></td><td>${esc(signal.prev_close)}</td></tr>
+      </table>` : '';
+  return `
+    <div style="font-family:Arial,sans-serif;color:#111;max-width:560px">
+      <h2 style="color:#b8860b">Forex Pulse Owner — new signal posted</h2>
+      <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
+        <tr><td><b>Pair</b></td><td>${esc(signal.pair)}</td></tr>
+        <tr><td><b>Direction</b></td><td>${dir}</td></tr>
+        <tr><td><b>Entry price</b></td><td>${esc(signal.entry)}</td></tr>
+        ${targetRowsHtml(signal)}
+        <tr><td><b>Stop loss</b></td><td>${esc(signal.stop_loss)}</td></tr>
+        <tr><td><b>Posted</b></td><td>${posted} (New York)</td></tr>
+      </table>
+      ${prevBlock}
+      <p style="color:#666;font-size:13px">Private Owner email only. This detailed copy is not sent to customers or alert subscribers.</p>
+      <p>— Forex Pulse</p>
+    </div>`;
+}
+
+async function sendOwnerSignalPostedEmail({ to, signal }) {
+  if (!smtpRoutes().length) return { sent: false, reason: 'not_configured', error: 'email not configured' };
+  if (!validEmailAddress(to)) return { sent: false, reason: 'not_configured', error: 'owner email not configured' };
+  return sendMailWithFallback({
+    to,
+    subject: `Forex Pulse Owner — ${signal.pair} ${signal.direction} posted`,
+    html: ownerSignalPostedEmailHtml({ signal }),
+  });
+}
+
 // No customer email exists for a signal's result or its TP3 flip
 // (owner order, 2026-12-21): a manual close sends nothing to buyers,
 // and a TP3 release sends nothing to buyers or subscribers — any such
@@ -587,7 +635,7 @@ async function sendLevelHitOwnerEmail({ to, signal, level }) {
   });
 }
 
-module.exports = { sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
+module.exports = { sendOwnerSignalPostedEmail, ownerSignalPostedEmailHtml, sendTp3RecommendationOwnerEmail, tp3RecommendationOwnerEmailHtml, ownerEmailRecipients, sendLevelHitOwnerEmail, levelHitOwnerEmailHtml, LEVEL_HIT_LABEL, LEVEL_HIT_SHORT, levelHitPrice, levelHitAt, sendUnlockEmail, sendIndicatorEmail, sendCourseEmail, courseEmailHtml, sendSubscriptionWelcomeEmail, subscriptionWelcomeEmailHtml, sendSignalAlertEmail, signalAlertEmailHtml, SIGNAL_ALERT_SUBJECT, sendDbBackupEmail,
   sendRobotEmail, robotEmailHtml, sendRobotBuildFailedOwnerEmail, robotBuildFailedOwnerEmailHtml, maskAccountNumber,
   sendWatchAlertEmail, sendWatchRecoveryEmail, sendWeeklyDigestEmail, sendTutorialEmail, indicatorEmailHtml, signalEmailHtml,
   // Email counts as configured when EITHER route is set: with only the

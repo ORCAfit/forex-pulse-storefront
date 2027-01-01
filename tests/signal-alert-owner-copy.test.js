@@ -19,8 +19,10 @@ const SUBS = [{ email: 'one@example.test' }, { email: 'two@example.test' }];
 
 function fakeDeps({ subs = SUBS, smtp = true, failFor = null } = {}) {
   const calls = [];
+  const ownerCalls = [];
   return {
     calls,
+    ownerCalls,
     db: { listActiveAlertSubscribers: () => subs },
     mail: {
       smtpConfigured: () => smtp,
@@ -28,42 +30,63 @@ function fakeDeps({ subs = SUBS, smtp = true, failFor = null } = {}) {
         calls.push({ toEmail, signal });
         return failFor === toEmail ? { sent: false, reason: 'send_failed', error: 'boom' } : { sent: true };
       },
+      sendOwnerSignalPostedEmail: async ({ to, signal }) => {
+        ownerCalls.push({ to, signal });
+        return failFor === to ? { sent: false, reason: 'send_failed', error: 'boom' } : { sent: true };
+      },
     },
   };
 }
 
-test('one owner copy per alert run, after the subscriber sends', async () => {
+test('one detailed owner email per alert run, alongside the subscriber sends', async () => {
   const deps = fakeDeps();
   const r = await notify.postToEmailSubscribers(SIGNAL, deps);
   assert.deepEqual(r, { status: 'sent', sent: 2, failed: 0, total: 2 });
-  assert.equal(deps.calls.length, 3);
-  assert.deepEqual(deps.calls.slice(0, 2).map((c) => c.toEmail), ['one@example.test', 'two@example.test']);
-  const copies = deps.calls.filter((c) => c.toEmail === 'admin@4xpulse.com');
-  assert.equal(copies.length, 1);
-  assert.equal(copies[0].signal, SIGNAL); // same signal => identical generic email
+  assert.deepEqual(deps.calls.map((c) => c.toEmail), ['one@example.test', 'two@example.test']);
+  assert.equal(deps.ownerCalls.length, 1);
+  assert.equal(deps.ownerCalls[0].to, 'admin@4xpulse.com');
+  assert.equal(deps.ownerCalls[0].signal, SIGNAL);
   assert.equal(notify.ALERT_OWNER_COPY_EMAIL, 'admin@4xpulse.com');
 });
 
-test('the owner copy email itself is the generic one — no pair in subject or body', () => {
+test('the subscriber alert itself stays generic — no pair in subject or body', () => {
   assert.ok(!mailReal.SIGNAL_ALERT_SUBJECT.includes(SIGNAL.pair));
   assert.ok(!mailReal.signalAlertEmailHtml({ signal: SIGNAL }).includes(SIGNAL.pair));
 });
 
-test('owner copy failure never changes the subscriber result', async () => {
+test('the detailed owner email carries the full signal and the prev-day levels', () => {
+  const full = {
+    pair: 'AUD/JPY', direction: 'BUY', entry: 105.39, stop_loss: 105.01,
+    take_profit: 106.19, tp1: 106.19, tp2: 106.99,
+    prev_open: 105.088, prev_high: 105.876, prev_low: 104.992, prev_close: 105.39,
+    created_at: '2026-12-31T22:00:00.000Z',
+  };
+  const html = mailReal.ownerSignalPostedEmailHtml({ signal: full });
+  for (const want of ['AUD/JPY', 'BUY', '105.39', '105.01', '106.19', '106.99',
+    'The setup behind this signal', '105.088', '105.876', '104.992']) {
+    assert.ok(html.includes(want), `owner email should include ${want}`);
+  }
+  const bare = mailReal.ownerSignalPostedEmailHtml({ signal: SIGNAL });
+  assert.ok(!bare.includes('The setup behind this signal'));
+});
+
+test('owner email failure never changes the subscriber result', async () => {
   const deps = fakeDeps({ failFor: 'admin@4xpulse.com' });
   const r = await notify.postToEmailSubscribers(SIGNAL, deps);
   assert.deepEqual(r, { status: 'sent', sent: 2, failed: 0, total: 2 });
-  assert.equal(deps.calls.length, 3);
+  assert.equal(deps.calls.length, 2);
+  assert.equal(deps.ownerCalls.length, 1);
 });
 
-test('no active subscribers: owner copy still sent, subscriber counts stay zero', async () => {
-  // Owner's instruction, 2026-12-31: the owner copy goes out on every
+test('no active subscribers: detailed owner email still sent, subscriber counts stay zero', async () => {
+  // Owner's instructions, 2026-12-31: the owner email goes out on every
   // signal post even with zero active subscribers.
   const deps = fakeDeps({ subs: [] });
   const r = await notify.postToEmailSubscribers(SIGNAL, deps);
   assert.deepEqual(r, { status: 'none', sent: 0, failed: 0, total: 0 });
-  assert.equal(deps.calls.length, 1);
-  assert.equal(deps.calls[0].toEmail, 'admin@4xpulse.com');
+  assert.equal(deps.calls.length, 0);
+  assert.equal(deps.ownerCalls.length, 1);
+  assert.equal(deps.ownerCalls[0].to, 'admin@4xpulse.com');
 });
 
 test('no active subscribers and SMTP not configured: nothing sent', async () => {
@@ -71,11 +94,13 @@ test('no active subscribers and SMTP not configured: nothing sent', async () => 
   const r = await notify.postToEmailSubscribers(SIGNAL, deps);
   assert.deepEqual(r, { status: 'not_configured', sent: 0, failed: 0, total: 0 });
   assert.equal(deps.calls.length, 0);
+  assert.equal(deps.ownerCalls.length, 0);
 });
 
-test('SMTP not configured: alert skipped, no owner copy', async () => {
+test('SMTP not configured: alert skipped, no owner email', async () => {
   const deps = fakeDeps({ smtp: false });
   const r = await notify.postToEmailSubscribers(SIGNAL, deps);
   assert.deepEqual(r, { status: 'not_configured', sent: 0, failed: 0, total: 2 });
   assert.equal(deps.calls.length, 0);
+  assert.equal(deps.ownerCalls.length, 0);
 });
