@@ -123,8 +123,10 @@ async function postToDiscord(text) {
 // the identical generic email also goes to the owner's own mailbox,
 // once per alert run. It is a copy of the alert, not a subscriber row —
 // this address is never added to alert_subscribers and never appears in
-// the Owner subscriber list. If no alert goes out (no active
-// subscribers, or SMTP not configured), no owner copy is sent either.
+// the Owner subscriber list. Amended by the owner's instruction,
+// 2026-12-31: the owner copy goes out on every signal post whenever
+// SMTP is configured, even when there are zero active subscribers —
+// only a missing SMTP setup skips it.
 const ALERT_OWNER_COPY_EMAIL = 'admin@4xpulse.com';
 
 // Email alerts to signal-alert subscribers (src/db.js). Fully generic
@@ -145,7 +147,6 @@ async function postToEmailSubscribers(signal, deps) {
     console.error('Signal alert email: could not list subscribers:', e.message);
     return { status: 'failed', sent: 0, failed: 0, total: 0 };
   }
-  if (!subscribers.length) return { status: 'none', sent: 0, failed: 0, total: 0 };
   if (!mailx.smtpConfigured()) {
     console.log(`Signal alert email skipped: SMTP not configured — ${subscribers.length} subscriber(s) will not be emailed for ${signal.pair}.`);
     return { status: 'not_configured', sent: 0, failed: 0, total: subscribers.length };
@@ -160,10 +161,14 @@ async function postToEmailSubscribers(signal, deps) {
       console.error(`Signal alert email to ${sub.email} failed:`, r.error || r.reason);
     }
   }
-  console.log(`Signal alert email for ${signal.pair}: ${sent} sent, ${failed} failed, ${subscribers.length} subscriber(s).`);
-  // Owner copy: same generic email, once per alert run. Logged only —
-  // its outcome never changes the subscriber result above and a failure
-  // here can never break the subscriber sends or the signal post.
+  if (subscribers.length) {
+    console.log(`Signal alert email for ${signal.pair}: ${sent} sent, ${failed} failed, ${subscribers.length} subscriber(s).`);
+  }
+  // Owner copy: same generic email, once per alert run — sent even when
+  // there are no active subscribers (owner's instruction, 2026-12-31), so
+  // the owner always gets a copy of every posted signal. Logged only —
+  // its outcome never changes the subscriber result and a failure here
+  // can never break the subscriber sends or the signal post.
   try {
     const r = await mailx.sendSignalAlertEmail({ toEmail: ALERT_OWNER_COPY_EMAIL, signal });
     if (r.sent) console.log(`Signal alert owner copy to ${ALERT_OWNER_COPY_EMAIL}: sent.`);
@@ -171,6 +176,7 @@ async function postToEmailSubscribers(signal, deps) {
   } catch (e) {
     console.error(`Signal alert owner copy to ${ALERT_OWNER_COPY_EMAIL} failed:`, e.message);
   }
+  if (!subscribers.length) return { status: 'none', sent: 0, failed: 0, total: 0 };
   return { status: failed > 0 && sent === 0 ? 'failed' : 'sent', sent, failed, total: subscribers.length };
 }
 

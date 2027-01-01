@@ -56,10 +56,20 @@ test('owner copy failure never changes the subscriber result', async () => {
   assert.equal(deps.calls.length, 3);
 });
 
-test('no active subscribers: no sends at all, no owner copy', async () => {
+test('no active subscribers: owner copy still sent, subscriber counts stay zero', async () => {
+  // Owner's instruction, 2026-12-31: the owner copy goes out on every
+  // signal post even with zero active subscribers.
   const deps = fakeDeps({ subs: [] });
   const r = await notify.postToEmailSubscribers(SIGNAL, deps);
   assert.deepEqual(r, { status: 'none', sent: 0, failed: 0, total: 0 });
+  assert.equal(deps.calls.length, 1);
+  assert.equal(deps.calls[0].toEmail, 'admin@4xpulse.com');
+});
+
+test('no active subscribers and SMTP not configured: nothing sent', async () => {
+  const deps = fakeDeps({ subs: [], smtp: false });
+  const r = await notify.postToEmailSubscribers(SIGNAL, deps);
+  assert.deepEqual(r, { status: 'not_configured', sent: 0, failed: 0, total: 0 });
   assert.equal(deps.calls.length, 0);
 });
 
